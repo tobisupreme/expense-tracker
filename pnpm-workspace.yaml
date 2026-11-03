@@ -8,3 +8,6 @@ allowBuilds:
   esbuild: true
   '@swc/core': true
   sharp: true
+# astro resolves @astrojs/check from its own location; pnpm's strict layout hides it otherwise
+publicHoistPattern:
+  - '@astrojs/check'

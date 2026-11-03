@@ -1,0 +1,65 @@
+---
+import { Image } from 'astro:assets';
+import dashboard from '../assets/dashboard.png';
+import Base from '../layouts/Base.astro';
+
+const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173';
+const cta = `${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=home`;
+const site = Astro.site!.toString().replace(/\/$/, '');
+const features = [
+  ['Past-due at a glance', 'Every bill you missed, oldest first, with how many periods have slipped by. One click to mark it paid.'],
+  ['Recurring and one-off', 'Monthly rent, quarterly insurance, a one-time repair. Anchored to the right day, even on the 31st.'],
+  ['Reminders by email', 'A single daily digest at 8am your time with what’s overdue, due today and coming up. No spam.'],
+  ['On your calendar', 'Subscribe from Google, Apple or Outlook and see due dates next to everything else.'],
+  ['Bring your spreadsheet', 'Import a CSV, review every row, fix dates inline. Duplicates are flagged before anything is saved.'],
+  ['See where it goes', 'Spend by month and category, what you’re committed to, and what’s due in the next 13 weeks.'],
+];
+---
+<Base
+  title="Expense Tracker: never miss a bill again"
+  description="Track recurring and one-off expenses, get past-due and upcoming reminders by email, and see every due date on your calendar. Free to start."
+  jsonLd={[
+    { '@context': 'https://schema.org', '@type': 'Organization', name: 'Expense Tracker', url: site, logo: `${site}/favicon.svg` },
+    { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Expense Tracker', url: site },
+    {
+      '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Expense Tracker',
+      applicationCategory: 'FinanceApplication', operatingSystem: 'Web',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    },
+  ]}
+>
+  <section class="mx-auto max-w-5xl px-4 pt-16 pb-12 text-center sm:pt-24">
+    <h1 class="mx-auto max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">Your spreadsheet won’t tell you what’s overdue. This will.</h1>
+    <p class="mx-auto mt-5 max-w-2xl text-lg text-stone-600">
+      Track rent, subscriptions and one-off bills in one place. See what’s due, what you missed, and what’s coming, and get a reminder before it slips.
+    </p>
+    <div class="mt-8 flex justify-center gap-3">
+      <a href={cta} class="rounded-md bg-brand-700 px-5 py-3 font-medium text-white hover:bg-brand-900">Start tracking free</a>
+      <a href="/features" class="rounded-md border border-stone-300 bg-white px-5 py-3 font-medium hover:bg-stone-100">See features</a>
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-5xl px-4" aria-label="Product screenshot">
+    <Image src={dashboard} alt="The dashboard showing nine past-due expenses, each with how many periods were missed and Mark paid and Skip buttons, under a committed recurring total of ₦336,400 a month" widths={[640, 1200, 2400]} sizes="(max-width: 1024px) 100vw, 1024px" loading="eager" fetchpriority="high" class="w-full rounded-xl border border-stone-200 shadow-lg" />
+  </section>
+
+  <section class="mx-auto max-w-5xl px-4 py-20">
+    <h2 class="text-center text-3xl font-semibold">Everything a bill needs, nothing it doesn’t</h2>
+    <ul class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      {features.map(([t, d]) => (
+        <li class="rounded-lg border border-stone-200 bg-white p-5">
+          <h3 class="font-semibold">{t}</h3>
+          <p class="mt-2 text-sm text-stone-600">{d}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="border-t border-stone-200 bg-white">
+    <div class="mx-auto max-w-5xl px-4 py-16 text-center">
+      <h2 class="text-2xl font-semibold">Import your spreadsheet in under two minutes</h2>
+      <p class="mt-2 text-stone-600">Bring the CSV you already have. Review it, then start getting reminders today.</p>
+      <a href={cta} class="mt-6 inline-block rounded-md bg-brand-700 px-5 py-3 font-medium text-white hover:bg-brand-900">Create your account</a>
+    </div>
+  </section>
+</Base>

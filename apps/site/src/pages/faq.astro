@@ -1,0 +1,32 @@
+---
+import Base from '../layouts/Base.astro';
+const faqs = [
+  ['Is my data private?', 'Yes. Your expenses are visible only to you. We never sell data, and you can export or permanently delete your account at any time from Settings.'],
+  ['Which currencies are supported?', 'Any ISO currency, per expense. Totals are shown per currency side by side. We don’t convert between currencies, so the numbers stay exactly what you pay.'],
+  ['How do reminders work?', 'Once your email is verified you get one digest a day at 8am in your timezone, only when something is past due, due today or coming up within your chosen number of days.'],
+  ['Can I import my spreadsheet?', 'Yes. Upload a CSV with columns like Expense, Amount, Currency, Frequency and Next Due Date. You review every row before anything is saved, and duplicates are flagged.'],
+  ['What happens to auto-renewing subscriptions?', 'They show up when due like any other bill, so you can confirm the charge actually went through and mark it paid.'],
+  ['Does it work with my calendar?', 'Yes. Turn on the calendar feed in Settings and subscribe from Google Calendar, Apple Calendar or Outlook. Calendar apps refresh on their own schedule, so changes can take a few hours to appear.'],
+  ['Can I sign in with Google?', 'Yes, or with an email and password.'],
+];
+---
+<Base
+  title="FAQ · Expense Tracker"
+  description="Answers about privacy, currencies, email reminders, importing a spreadsheet, auto-renewing subscriptions and calendar sync."
+  jsonLd={[{
+    '@context': 'https://schema.org', '@type': 'FAQPage',
+    mainEntity: faqs.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+  }]}
+>
+  <div class="mx-auto max-w-3xl px-4 py-16">
+    <h1 class="text-4xl font-bold tracking-tight">Frequently asked questions</h1>
+    <dl class="mt-10 space-y-8">
+      {faqs.map(([q, a]) => (
+        <div>
+          <dt class="text-lg font-semibold">{q}</dt>
+          <dd class="mt-2 text-stone-700">{a}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+</Base>

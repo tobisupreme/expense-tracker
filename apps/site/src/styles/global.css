@@ -1,0 +1,19 @@
+@import 'tailwindcss';
+
+/* ponytail: the four brand tokens are copied from apps/web/src/index.css; share a preset if they drift. */
+@theme {
+  --color-brand-50: oklch(0.97 0.02 175);
+  --color-brand-600: oklch(0.52 0.1 175);
+  --color-brand-700: oklch(0.45 0.09 175);
+  --color-brand-900: oklch(0.3 0.06 175);
+}
+
+body {
+  @apply bg-stone-50 text-stone-900 antialiased;
+}
+:focus-visible {
+  @apply outline-2 outline-offset-2 outline-brand-600;
+}
+.prose-legal h2 { @apply mt-8 mb-2 text-xl font-semibold; }
+.prose-legal p, .prose-legal li { @apply mb-3 leading-relaxed text-stone-700; }
+.prose-legal ul { @apply list-disc pl-6; }

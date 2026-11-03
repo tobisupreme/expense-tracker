@@ -1,0 +1,25 @@
+---
+import Base from '../layouts/Base.astro';
+const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173';
+const sections = [
+  { h: 'Recurring and one-off expenses', p: ['Weekly, monthly, quarterly, biannual, yearly, or any custom interval like “every 2 weeks”.', 'Due dates stay on the right day: a bill due on the 31st falls on the 28th in February and goes back to the 31st in March.', 'One-off bills can be due later, or logged as already paid.'] },
+  { h: 'A dashboard that leads with what matters', p: ['Past due first, with how many periods you’ve missed, then due today and the week ahead.', 'Mark paid in one click (with undo), skip a free month, or record a different amount on a different day.', 'Expenses without a date are collected in one place so nothing hides.'] },
+  { h: 'Email reminders', p: ['One digest a day at 8am in your timezone, only when something needs attention.', 'Choose how many days ahead to be reminded, or switch the digest off.'] },
+  { h: 'Calendar, in the app and in yours', p: ['Month, week and agenda views with overdue, due and paid days at a glance.', 'A private subscription link for Google Calendar, Apple Calendar and Outlook. Regenerate it any time.'] },
+  { h: 'CSV import and export', p: ['Import the spreadsheet you already keep. Every row is previewed and validated, and duplicates are flagged before anything is saved.', 'Export your expenses and payment history whenever you like, in a format you can re-import.'] },
+  { h: 'Analytics', p: ['Spend per month (recurring vs one-off), by category and by provider.', 'What you’re committed to each month, a 13-week forecast, and which bills cost more than expected.', 'Multiple currencies are tracked side by side, never silently converted.'] },
+];
+---
+<Base title="Features · Expense Tracker" description="Recurring and one-off expenses, past-due dashboard, daily email reminders, calendar subscription, CSV import/export and spending analytics.">
+  <div class="mx-auto max-w-3xl px-4 py-16">
+    <h1 class="text-4xl font-bold tracking-tight">Features</h1>
+    <p class="mt-3 text-lg text-stone-600">Built for the bills that come back every month, and the ones that don’t.</p>
+    {sections.map((s) => (
+      <section class="mt-12">
+        <h2 class="text-2xl font-semibold">{s.h}</h2>
+        <ul class="mt-3 list-disc space-y-2 pl-6 text-stone-700">{s.p.map((x) => <li>{x}</li>)}</ul>
+      </section>
+    ))}
+    <a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=features`} class="mt-12 inline-block rounded-md bg-brand-700 px-5 py-3 font-medium text-white hover:bg-brand-900">Start tracking free</a>
+  </div>
+</Base>
