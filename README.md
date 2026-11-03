@@ -37,3 +37,8 @@ pnpm -r typecheck && pnpm -r test && pnpm -r build
   1. Create an OAuth client (type "Web application").
   2. Set the redirect URI to `http://localhost:3000/v1/auth/google/callback`.
   3. Fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
+## Reminders in local dev
+The daily digest goes out at 08:00 in each user's timezone.
+- **To get one now:** in the dev build, open **Settings → Send me today's digest now**. The email lands in Mailpit at http://localhost:8025.
+- That button and its `POST /v1/dev/digest` endpoint don't exist in production builds.

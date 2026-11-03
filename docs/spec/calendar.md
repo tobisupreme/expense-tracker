@@ -35,7 +35,7 @@ Only the **earliest** unpaid occurrence is `actionable`, because Mark paid and S
 ## 1. In-app calendar (`/calendar`)
 
 ### Library
-FullCalendar (`@fullcalendar/react`, `daygrid`, `list` and `interaction`), all MIT licensed.
+FullCalendar v7 (`@fullcalendar/react` plus `temporal-polyfill`, MIT licensed). In v7 the views are subpath imports (`@fullcalendar/react/daygrid`, `/list`). The separate v6 plugin packages must not be installed. The calendar route is lazy-loaded to keep the main bundle small.
 - **Month** view: `dayGridMonth`.
 - **Week** view: `dayGridWeek`. Expenses are all-day, so the hourly time grid isn't used.
 - **Agenda** view: `listMonth`.

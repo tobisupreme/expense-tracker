@@ -50,4 +50,5 @@ The dashboard's Upcoming list uses `max(leadDays, 7)`, so the screen always show
   - Body: sections with each expense's name, amount, due date and missed-period count, plus a "Open dashboard" link to `WEB_ORIGIN`.
   - Format: plain HTML with no template engine; a text alternative is included.
   - Footer: `Expense Tracker · <SITE_URL>` and a link to manage reminders (app settings).
-- The job is exposed as a service method. `POST /v1/admin/run-digest` is available only when `NODE_ENV !== production`, for dev testing with Mailpit.
+- The job is exposed as a service method. `POST /v1/dev/digest` sends **the calling user's** digest immediately, ignoring the 08:00 rule and the once-a-day dedupe. It returns 404 in production and is meant for testing with Mailpit.
+- The same hourly run deletes refresh and email tokens that expired more than a day ago.
