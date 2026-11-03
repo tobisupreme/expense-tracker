@@ -3,8 +3,8 @@
 ## Stack
 | Layer | Choice |
 |-------|--------|
-| Web | React 19 + Vite + TypeScript, React Router, TanStack Query, Tailwind CSS, Recharts, FullCalendar |
-| API | NestJS 11 + TypeScript, Prisma, `@nestjs/schedule`, Passport (`passport-google-oauth20`), argon2, Nodemailer |
+| Web | React 19 + Vite 8 + TypeScript, React Router, TanStack Query, Tailwind CSS, Recharts, FullCalendar |
+| API | NestJS 12 + TypeScript 6, Prisma 7 (`@prisma/adapter-pg`), `@nestjs/schedule`, `@nestjs/jwt`, argon2, Nodemailer. Google OAuth is a hand-rolled code flow (no Passport: it needs server sessions for `state`). |
 | Site | Astro 5 (static), Tailwind, `@astrojs/sitemap` |
 | Shared | `packages/shared`: Zod schemas + inferred types for every request/response |
 | DB | PostgreSQL 16 |

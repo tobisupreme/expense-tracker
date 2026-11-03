@@ -12,7 +12,9 @@
 ## Auth flow
 - **Access token**: a JWT valid for 15 minutes containing `{ sub: userId }`. It's returned in the response body, and the client keeps it in memory only.
 - **Refresh token**: 32 random bytes, stored hashed. It's sent as an `httpOnly; Secure; SameSite=Lax; Path=/v1/auth` cookie and is valid for 30 days.
-  - It rotates on every refresh. Reusing a revoked token revokes all of that user's tokens.
+  - It rotates on every refresh. A rotated token stays usable for 30 seconds, so two tabs refreshing at once don't log each other out.
+  - After those 30 seconds, reusing a rotated token revokes all of that user's tokens, because it was probably stolen.
+  - Logout and password reset revoke tokens immediately, with no grace window.
 - Rate limiting: `@nestjs/throttler` allows 10 requests per minute per IP on `/v1/auth/*`.
 - Turnstile: `register`, `login`, `forgot-password` and `resend-verification` need a `turnstileToken` field in the body. See `turnstile.md`.
 - Email handling: every incoming email is normalised before lookup. Register also checks disposable domains and returns 422 when one is blocked. See `email-policy.md`.
@@ -27,7 +29,7 @@
 | POST | /auth/resend-verification | `{turnstileToken}` (auth) | 204 |
 | POST | /auth/forgot-password | `{email, turnstileToken}` | 204 always, so emails can't be enumerated |
 | POST | /auth/reset-password | `{token, password}` | 204. Revokes all refresh tokens. |
-| GET | /auth/google | — | 302 to Google |
+| GET | /auth/google?tz= | — | 302 to Google. `tz` (the browser timezone) is stored in the state cookie and used if this creates a new account. |
 | GET | /auth/google/callback | — | Sets the cookie, then 302 to `${WEB_ORIGIN}/auth/callback`. The web app then calls `/auth/refresh`. |
 
 ## Me

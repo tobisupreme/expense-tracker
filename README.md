@@ -27,3 +27,13 @@ pnpm dev:web                         # http://localhost:5173
 ```sh
 pnpm -r typecheck && pnpm -r test && pnpm -r build
 ```
+
+## Auth in local dev
+- Turnstile uses Cloudflare's **test keys** (in the `.env.example` files), so the widget always passes.
+  - To see rejections, set `TURNSTILE_SECRET_KEY=2x0000000000000000000000000000000AA` in `apps/api/.env`.
+- Every email (verification, password reset) lands in **Mailpit**: http://localhost:8025
+- **Admin access:** put your email in `ADMIN_EMAILS` in `apps/api/.env`, verify it, then sign in again. Admin appears in the nav.
+- **Google sign-in (optional):**
+  1. Create an OAuth client (type "Web application").
+  2. Set the redirect URI to `http://localhost:3000/v1/auth/google/callback`.
+  3. Fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.

@@ -19,7 +19,10 @@ Every user-owned table has `user_id` and every query filters by it. All ids are 
 | created_at / updated_at | | |
 
 ## refresh_tokens
-| id | user_id fk | token_hash (sha256) unique | expires_at | revoked_at null | created_at |
+| id | user_id fk | token_hash (sha256) unique | expires_at | rotated_at null | revoked_at null | created_at |
+
+- `rotated_at` is set when the token is replaced, and the 30-second grace window applies.
+- `revoked_at` means the token is dead immediately (logout, reset, theft).
 
 ## email_tokens
 Holds both verification and reset tokens.
