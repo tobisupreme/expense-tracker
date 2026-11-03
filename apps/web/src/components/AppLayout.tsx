@@ -8,6 +8,8 @@ export function AppLayout() {
   const { user, signOut } = useAuth();
   const links = [
     { to: '/', label: 'Dashboard' },
+    { to: '/expenses', label: 'Expenses' },
+    { to: '/payments', label: 'Payments' },
     { to: '/settings', label: 'Settings' },
     ...(user?.isAdmin ? [{ to: '/admin', label: 'Admin' }] : []),
   ];
@@ -20,7 +22,7 @@ export function AppLayout() {
             <NavLink
               key={l.to}
               to={l.to}
-              end
+              end={l.to === '/'}
               className={({ isActive }) =>
                 `rounded-md px-3 py-1.5 text-sm ${isActive ? 'bg-brand-50 font-medium text-brand-900' : 'text-stone-600 hover:bg-stone-100'}`
               }

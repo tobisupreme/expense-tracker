@@ -7,6 +7,10 @@ import { Home } from './pages/Home';
 import { Login } from './pages/Login';
 import { ForgotPassword, ResetPassword } from './pages/PasswordReset';
 import { Register } from './pages/Register';
+import { ExpenseDetail } from './pages/ExpenseDetail';
+import { ExpenseFormPage } from './pages/ExpenseForm';
+import { Expenses } from './pages/Expenses';
+import { Payments } from './pages/Payments';
 import { Settings } from './pages/Settings';
 
 function RequireAuth() {
@@ -36,6 +40,11 @@ export function App() {
         <Route element={<RequireAuth />}>
           <Route element={<AppLayout />}>
             <Route path="/" element={<Home />} />
+            <Route path="/expenses" element={<Expenses />} />
+            <Route path="/expenses/new" element={<ExpenseFormPage />} />
+            <Route path="/expenses/:id" element={<ExpenseDetail />} />
+            <Route path="/expenses/:id/edit" element={<ExpenseFormPage key="edit" />} />
+            <Route path="/payments" element={<Payments />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/admin" element={<Admin />} />
           </Route>

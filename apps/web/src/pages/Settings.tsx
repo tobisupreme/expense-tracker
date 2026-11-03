@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import type { User } from 'shared';
 import { api } from '../api';
 import { useAuth } from '../auth';
+import { TaxonomyManager } from '../components/TaxonomyManager';
 import { Alert, Button, Card, Field, SelectField } from '../components/ui';
 import { useSubmit } from '../useSubmit';
 
@@ -13,6 +14,10 @@ export function Settings() {
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Settings</h1>
       <Profile />
+      <div className="grid gap-6 md:grid-cols-2">
+        <TaxonomyManager kind="categories" title="Categories" singular="category" deleteHint='Its expenses move to "Other".' />
+        <TaxonomyManager kind="payment-methods" title="Payment methods" singular="payment method" deleteHint="Expenses using it keep everything except the method." />
+      </div>
       <Password />
       <DeleteAccount />
     </div>
