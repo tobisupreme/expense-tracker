@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import type { User } from 'shared';
 import { api } from '../api';
 import { useAuth } from '../auth';
+import { CalendarFeed } from '../components/CalendarFeed';
 import { TaxonomyManager } from '../components/TaxonomyManager';
 import { Alert, Button, Card, Field, SelectField } from '../components/ui';
 import { useSubmit } from '../useSubmit';
@@ -18,6 +19,7 @@ export function Settings() {
         <TaxonomyManager kind="categories" title="Categories" singular="category" deleteHint='Its expenses move to "Other".' />
         <TaxonomyManager kind="payment-methods" title="Payment methods" singular="payment method" deleteHint="Expenses using it keep everything except the method." />
       </div>
+      <CalendarFeed />
       <Password />
       <DeleteAccount />
     </div>
@@ -61,6 +63,7 @@ function Profile() {
         </label>
         <div className="flex items-center gap-3 sm:col-span-2">
           <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>
+          {import.meta.env.DEV && <DevDigestButton />}
           {saved && <span role="status" className="text-sm text-emerald-700">Saved</span>}
           {error && !Object.keys(fields).length && <span className="text-sm text-red-700">{error.message}</span>}
         </div>
@@ -133,5 +136,18 @@ function DeleteAccount() {
         </Button>
       </div>
     </Card>
+  );
+}
+
+/** Dev builds only: trigger today's digest email (lands in Mailpit). */
+function DevDigestButton() {
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <>
+      <Button type="button" variant="secondary" onClick={async () => setMsg((await api<{ note: string }>('/dev/digest', { method: 'POST' })).note)}>
+        Send me today’s digest now
+      </Button>
+      {msg && <span role="status" className="text-sm text-stone-600">{msg}</span>}
+    </>
   );
 }

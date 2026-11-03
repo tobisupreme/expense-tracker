@@ -9,6 +9,7 @@ export function AppLayout() {
   const links = [
     { to: '/', label: 'Dashboard' },
     { to: '/expenses', label: 'Expenses' },
+    { to: '/calendar', label: 'Calendar' },
     { to: '/payments', label: 'Payments' },
     { to: '/settings', label: 'Settings' },
     ...(user?.isAdmin ? [{ to: '/admin', label: 'Admin' }] : []),
