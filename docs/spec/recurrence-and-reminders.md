@@ -21,7 +21,7 @@ Example: Rent, monthly, due 2026-10-01, today 2026-11-03. The due dates 10-01 an
 ## Monthly equivalent (for totals)
 `monthlyEquivalent(amountMinor, unit, count)` returns `amount × periodsPerYear / 12`, rounded to an integer.
 - `periodsPerYear` is 365/count for days, 52/count for weeks, 12/count for months and 1/count for years.
-- Annual cost is `monthly × 12`, rounded to an integer. This replaces the CSV's "Annual Cost" column.
+- Annual cost is `amount × periodsPerYear`, rounded to an integer. Computing it directly avoids compounding the monthly rounding. This replaces the CSV's "Annual Cost" column.
 
 ## Dashboard buckets
 Computed with `today = now in user.timezone`. Only `status = active`, unsettled expenses are included.

@@ -45,7 +45,7 @@
 
 ## Mark paid
 - One click pays today at the expected amount.
-- It shows an "Undo" toast for 5 seconds. Undo calls `DELETE /payments/:id` and then `PATCH` with the previous due date.
+- It shows an "Undo" toast for 5 seconds. Undo calls `DELETE /payments/:id?undo=true`, which restores the due date on the server with its anchor intact.
 - A secondary "Pay with details…" link opens a dialog to set the date and actual amount.
 
 ## Expense form

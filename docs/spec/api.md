@@ -63,7 +63,7 @@ Both resources have the same shape: `GET /categories`, `POST {name}`, `PATCH /:i
 | Method | Path | Notes |
 |--------|------|-------|
 | GET | /expenses | Query: `status`, `kind`, `categoryId`, `q`, `sort=nextDueDate\|amount\|name`, `order`. No pagination in v1. |
-| POST | /expenses | `kind`, `name`, `amountMinor`, `currency`, plus optional fields. Recurring needs `schedule{unit,count}`; `nextDueDate` is optional and `anchorDay` is derived from it. One-off takes either `dueDate`, or `paidOn` (logged spend: creates a payment and sets `settledAt`). |
+| POST | /expenses | `kind`, `name`, `amountMinor`, `currency`, plus optional fields. Recurring needs `schedule{unit,count}`; `nextDueDate` is optional and `anchorDay` is derived from it. One-off takes either `nextDueDate` (its due date), or `paidOn` (logged spend: creates a payment and sets `settledAt`). |
 | GET | /expenses/:id | |
 | PATCH | /expenses/:id | Any field except `kind`. Changing `nextDueDate` resets `anchorDay`. |
 | DELETE | /expenses/:id | Hard delete that cascades to payments. The UI suggests "Cancel" instead. |
@@ -76,6 +76,7 @@ Both resources have the same shape: `GET /categories`, `POST {name}`, `PATCH /:i
 | GET | /payments | Query: `expenseId?`, `from?`, `to?`. Sorted by `paidOn` descending. |
 | PATCH | /payments/:id | `{paidOn?, amountMinor?, note?}` |
 | DELETE | /payments/:id | Does not rewind the due date. |
+| DELETE | /payments/:id?undo=true | The Mark paid "Undo". If nothing has moved since the payment, it restores the covered due date (or un-settles a one-off). The month-end anchor is kept. |
 
 ## Dashboard
 `GET /dashboard` returns:
