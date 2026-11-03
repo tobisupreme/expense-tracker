@@ -23,9 +23,13 @@ model User {
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  refreshTokens RefreshToken[]
-  emailTokens   EmailToken[]
-  activity      UserActivity[]
+  refreshTokens  RefreshToken[]
+  emailTokens    EmailToken[]
+  activity       UserActivity[]
+  categories     Category[]
+  paymentMethods PaymentMethod[]
+  expenses       Expense[]
+  payments       Payment[]
 
   @@map("users")
 }
@@ -105,4 +109,101 @@ model SecurityEvent {
 
   @@index([kind, createdAt])
   @@map("security_events")
+}
+
+// ponytail: unique on exact name; case-insensitive duplicates are rejected in code
+// (Prisma can't express a lower(name) index without schema drift).
+model Category {
+  id       String    @id @default(uuid()) @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  name     String
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expenses Expense[]
+
+  @@unique([userId, name])
+  @@map("categories")
+}
+
+model PaymentMethod {
+  id       String    @id @default(uuid()) @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  name     String
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expenses Expense[]
+
+  @@unique([userId, name])
+  @@map("payment_methods")
+}
+
+enum ExpenseKind {
+  recurring
+  one_off
+}
+
+enum ExpenseStatus {
+  active
+  paused
+  cancelled
+}
+
+enum IntervalUnit {
+  day
+  week
+  month
+  year
+}
+
+enum ExpenseSource {
+  manual
+  import
+}
+
+model Expense {
+  id              String        @id @default(uuid()) @db.Uuid
+  userId          String        @map("user_id") @db.Uuid
+  kind            ExpenseKind
+  name            String
+  categoryId      String?       @map("category_id") @db.Uuid
+  provider        String?
+  amountMinor     BigInt        @map("amount_minor")
+  currency        String        @db.Char(3)
+  paymentMethodId String?       @map("payment_method_id") @db.Uuid
+  autoRenew       Boolean       @default(false) @map("auto_renew")
+  status          ExpenseStatus @default(active)
+  notes           String?
+  intervalUnit    IntervalUnit? @map("interval_unit")
+  intervalCount   Int?          @map("interval_count")
+  anchorDay       Int?          @map("anchor_day")
+  nextDueDate     DateTime?     @map("next_due_date") @db.Date
+  settledAt       DateTime?     @map("settled_at") @db.Timestamptz
+  source          ExpenseSource @default(manual)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  paymentMethod PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  payments      Payment[]
+
+  @@index([userId, status, nextDueDate])
+  @@map("expenses")
+}
+
+model Payment {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  expenseId   String    @map("expense_id") @db.Uuid
+  paidOn      DateTime  @map("paid_on") @db.Date
+  amountMinor BigInt    @map("amount_minor")
+  currency    String    @db.Char(3)
+  forDueDate  DateTime? @map("for_due_date") @db.Date
+  note        String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+
+  @@index([userId, paidOn])
+  @@index([expenseId])
+  @@map("payments")
 }

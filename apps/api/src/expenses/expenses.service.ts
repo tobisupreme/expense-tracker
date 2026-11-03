@@ -1,0 +1,218 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { advance, type ExpenseListQuery } from 'shared';
+import type { z } from 'zod';
+import { fromDbDate, fromDbDateOrNull, toDbDate } from '../common/dates';
+import type { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { userToday } from '../users/users';
+import { expenseInclude, paymentInclude, scheduleOf, toExpenseDto, toPaymentDto, type ExpenseRow } from './mappers';
+
+// Shared exports the schemas and their *input* types; services work on the parsed (output) shapes.
+type CreateInput = z.output<typeof import('shared').ExpenseCreate>;
+type UpdateInput = z.output<typeof import('shared').ExpenseUpdate>;
+type ListQuery = z.output<typeof ExpenseListQuery>;
+type PayInput = z.output<typeof import('shared').PayRequest>;
+
+const anchored = (unit: string) => unit === 'month' || unit === 'year';
+const dayOf = (date: string) => Number(date.slice(8, 10));
+
+@Injectable()
+export class ExpensesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async list(userId: string, q: ListQuery) {
+    const dir = q.order;
+    const orderBy: Prisma.ExpenseOrderByWithRelationInput[] =
+      q.sort === 'amount'
+        ? [{ amountMinor: dir }]
+        : q.sort === 'name'
+          ? [{ name: dir }]
+          : [{ nextDueDate: { sort: dir, nulls: 'last' } }, { name: 'asc' }];
+    const rows = await this.prisma.expense.findMany({
+      where: {
+        userId,
+        status: q.status,
+        kind: q.kind,
+        categoryId: q.categoryId,
+        ...(q.q && {
+          OR: [
+            { name: { contains: q.q, mode: 'insensitive' } },
+            { provider: { contains: q.q, mode: 'insensitive' } },
+          ],
+        }),
+      },
+      include: expenseInclude,
+      orderBy,
+    }); // ponytail: no pagination; add a cursor when a user has hundreds of expenses.
+    const today = await userToday(this.prisma, userId);
+    return rows.map((r) => toExpenseDto(r, today));
+  }
+
+  async get(userId: string, id: string) {
+    return toExpenseDto(await this.find(userId, id), await userToday(this.prisma, userId));
+  }
+
+  async create(userId: string, dto: CreateInput) {
+    await this.assertOwnedRefs(userId, dto.categoryId, dto.paymentMethodId);
+    const base = {
+      userId,
+      kind: dto.kind,
+      name: dto.name,
+      categoryId: dto.categoryId ?? null,
+      provider: dto.provider,
+      amountMinor: BigInt(dto.amountMinor),
+      currency: dto.currency,
+      paymentMethodId: dto.paymentMethodId ?? null,
+      autoRenew: dto.autoRenew,
+      status: dto.status,
+      notes: dto.notes,
+      nextDueDate: dto.nextDueDate ? toDbDate(dto.nextDueDate) : null,
+    };
+
+    if (dto.kind === 'recurring') {
+      const { unit, count } = dto.schedule;
+      const row = await this.prisma.expense.create({
+        data: {
+          ...base,
+          intervalUnit: unit,
+          intervalCount: count,
+          anchorDay: anchored(unit) && dto.nextDueDate ? dayOf(dto.nextDueDate) : null,
+        },
+        include: expenseInclude,
+      });
+      return this.dto(userId, row);
+    }
+
+    // One-off logged as already paid: the expense is settled and its payment recorded together.
+    if (dto.paidOn) {
+      const paidOn = dto.paidOn;
+      const row = await this.prisma.$transaction(async (tx) => {
+        const e = await tx.expense.create({ data: { ...base, settledAt: new Date() } });
+        await tx.payment.create({
+          data: { userId, expenseId: e.id, paidOn: toDbDate(paidOn), amountMinor: e.amountMinor, currency: e.currency },
+        });
+        return tx.expense.findUniqueOrThrow({ where: { id: e.id }, include: expenseInclude });
+      });
+      return this.dto(userId, row);
+    }
+    return this.dto(userId, await this.prisma.expense.create({ data: base, include: expenseInclude }));
+  }
+
+  async update(userId: string, id: string, dto: UpdateInput) {
+    const e = await this.find(userId, id);
+    await this.assertOwnedRefs(userId, dto.categoryId, dto.paymentMethodId);
+    if (dto.schedule && e.kind === 'one_off') {
+      throw new BadRequestException([{ path: 'schedule', message: 'One-off expenses have no schedule' }]);
+    }
+
+    const data: Prisma.ExpenseUncheckedUpdateInput = {
+      name: dto.name,
+      categoryId: dto.categoryId,
+      provider: dto.provider,
+      amountMinor: dto.amountMinor === undefined ? undefined : BigInt(dto.amountMinor),
+      currency: dto.currency,
+      paymentMethodId: dto.paymentMethodId,
+      autoRenew: dto.autoRenew,
+      status: dto.status,
+      notes: dto.notes,
+    };
+    // Optional text fields arrive as null when cleared; only send what the client actually included.
+    for (const k of ['provider', 'notes'] as const) if (!(k in dto)) delete data[k];
+
+    if (e.kind === 'recurring') {
+      const unit = dto.schedule?.unit ?? e.intervalUnit!;
+      if (dto.schedule) {
+        data.intervalUnit = dto.schedule.unit;
+        data.intervalCount = dto.schedule.count;
+      }
+      if (dto.nextDueDate !== undefined) {
+        data.nextDueDate = dto.nextDueDate ? toDbDate(dto.nextDueDate) : null;
+        data.anchorDay = anchored(unit) && dto.nextDueDate ? dayOf(dto.nextDueDate) : null; // a new date re-anchors
+      } else if (dto.schedule) {
+        const next = fromDbDateOrNull(e.nextDueDate);
+        data.anchorDay = anchored(unit) && next ? (e.anchorDay ?? dayOf(next)) : null;
+      }
+    } else if (dto.nextDueDate !== undefined) {
+      data.nextDueDate = dto.nextDueDate ? toDbDate(dto.nextDueDate) : null;
+    }
+
+    return this.dto(userId, await this.prisma.expense.update({ where: { id }, data, include: expenseInclude }));
+  }
+
+  async remove(userId: string, id: string) {
+    await this.find(userId, id);
+    await this.prisma.expense.delete({ where: { id } }); // payments cascade
+  }
+
+  /** Mark paid: record a payment and (recurring) advance one period, or (one-off) settle it. */
+  async pay(userId: string, id: string, dto: PayInput) {
+    const e = await this.find(userId, id);
+    const due = this.assertActionable(e);
+    const today = await userToday(this.prisma, userId);
+    const schedule = scheduleOf(e);
+
+    const [, payment] = await this.prisma.$transaction(async (tx) => {
+      // Conditional update: if another request already moved this due date, fail instead of double-paying.
+      const { count } = await tx.expense.updateMany({
+        where: { id, nextDueDate: toDbDate(due), settledAt: null },
+        data: schedule ? { nextDueDate: toDbDate(advance(due, schedule)) } : { settledAt: new Date() },
+      });
+      if (count === 0) throw new ConflictException('This expense changed in the meantime. Refresh and try again.');
+      const p = await tx.payment.create({
+        data: {
+          userId,
+          expenseId: id,
+          paidOn: toDbDate(dto.paidOn ?? today),
+          amountMinor: BigInt(dto.amountMinor ?? Number(e.amountMinor)),
+          currency: e.currency,
+          forDueDate: toDbDate(due),
+          note: dto.note,
+        },
+        include: paymentInclude,
+      });
+      return [null, p] as const;
+    });
+    return { expense: await this.get(userId, id), payment: toPaymentDto(payment) };
+  }
+
+  /** Skip: advance a recurring expense one period without recording a payment. */
+  async skip(userId: string, id: string) {
+    const e = await this.find(userId, id);
+    const schedule = scheduleOf(e);
+    if (!schedule) throw new ConflictException('Only recurring expenses can be skipped');
+    const due = this.assertActionable(e);
+    const { count } = await this.prisma.expense.updateMany({
+      where: { id, nextDueDate: toDbDate(due) },
+      data: { nextDueDate: toDbDate(advance(due, schedule)) },
+    });
+    if (count === 0) throw new ConflictException('This expense changed in the meantime. Refresh and try again.');
+    return this.get(userId, id);
+  }
+
+  async find(userId: string, id: string): Promise<ExpenseRow> {
+    const e = await this.prisma.expense.findFirst({ where: { id, userId }, include: expenseInclude });
+    if (!e) throw new NotFoundException('Expense not found'); // other users' rows are indistinguishable from missing
+    return e;
+  }
+
+  private assertActionable(e: ExpenseRow): string {
+    if (e.status === 'cancelled') throw new ConflictException('This expense is cancelled');
+    if (e.settledAt) throw new ConflictException('This expense is already paid');
+    if (!e.nextDueDate) throw new ConflictException('Set a due date first');
+    return fromDbDate(e.nextDueDate);
+  }
+
+  private async assertOwnedRefs(userId: string, categoryId?: string | null, paymentMethodId?: string | null) {
+    if (categoryId && !(await this.prisma.category.findFirst({ where: { id: categoryId, userId } }))) {
+      throw new BadRequestException([{ path: 'categoryId', message: 'Unknown category' }]);
+    }
+    if (paymentMethodId && !(await this.prisma.paymentMethod.findFirst({ where: { id: paymentMethodId, userId } }))) {
+      throw new BadRequestException([{ path: 'paymentMethodId', message: 'Unknown payment method' }]);
+    }
+  }
+
+  private async dto(userId: string, row: ExpenseRow) {
+    return toExpenseDto(row, await userToday(this.prisma, userId));
+  }
+}
+

@@ -4,6 +4,7 @@ import { normalizeEmail, Timezone } from 'shared';
 import { env } from '../config';
 import { EmailPolicyService } from '../email-policy/email-policy.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { createUserWithDefaults } from '../users/users';
 import { AuthService } from './auth.service';
 import { newToken } from './tokens';
 
@@ -100,15 +101,13 @@ export class GoogleService {
         } catch {
           return fail("Disposable email addresses aren't allowed");
         }
-        user = await this.prisma.user.create({
-          data: {
-            email: profile.email,
-            emailNormalized,
-            emailVerifiedAt: new Date(),
-            googleSub: profile.sub,
-            name: profile.name ?? profile.email.split('@')[0],
-            timezone: saved.tz ?? 'UTC',
-          },
+        user = await createUserWithDefaults(this.prisma, {
+          email: profile.email,
+          emailNormalized,
+          emailVerifiedAt: new Date(),
+          googleSub: profile.sub,
+          name: profile.name ?? profile.email.split('@')[0],
+          timezone: saved.tz ?? 'UTC',
         });
       }
     }

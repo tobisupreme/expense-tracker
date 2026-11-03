@@ -9,6 +9,10 @@ import { GoogleService } from './auth/google.service';
 import { JwtGuard } from './auth/jwt.guard';
 import { env } from './config';
 import { EmailPolicyService } from './email-policy/email-policy.service';
+import { ExpensesController } from './expenses/expenses.controller';
+import { ExpensesService } from './expenses/expenses.service';
+import { PaymentsController } from './expenses/payments.controller';
+import { CategoriesController, PaymentMethodsController } from './taxonomy/taxonomy.controller';
 import { HealthController } from './health/health.controller';
 import { MailService } from './mail/mail.service';
 import { PrismaModule } from './prisma/prisma.module';
@@ -22,7 +26,16 @@ import { MeController } from './users/me.controller';
     // In-memory counters: correct only with ONE API instance (docs/spec/architecture.md#storage-decisions).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
   ],
-  controllers: [HealthController, AuthController, MeController, AdminController],
-  providers: [{ provide: APP_GUARD, useClass: JwtGuard }, AuthService, GoogleService, MailService, EmailPolicyService],
+  controllers: [
+    HealthController,
+    AuthController,
+    MeController,
+    AdminController,
+    ExpensesController,
+    PaymentsController,
+    CategoriesController,
+    PaymentMethodsController,
+  ],
+  providers: [{ provide: APP_GUARD, useClass: JwtGuard }, AuthService, GoogleService, MailService, EmailPolicyService, ExpensesService],
 })
 export class AppModule {}

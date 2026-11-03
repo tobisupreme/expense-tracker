@@ -14,6 +14,7 @@ import type { User as DbUser } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import * as templates from '../mail/templates';
 import { PrismaService } from '../prisma/prisma.service';
+import { createUserWithDefaults } from '../users/users';
 import { hashToken, newToken } from './tokens';
 
 export const REFRESH_COOKIE = 'rt';
@@ -118,16 +119,13 @@ export class AuthService {
     if (await this.prisma.user.findUnique({ where: { emailNormalized } })) {
       throw new ConflictException('Email already registered');
     }
-    const user = await this.prisma.user
-      .create({
-        data: {
-          email: dto.email,
-          emailNormalized,
-          name: dto.name,
-          timezone: dto.timezone,
-          passwordHash: await argon2.hash(dto.password),
-        },
-      })
+    const user = await createUserWithDefaults(this.prisma, {
+      email: dto.email,
+      emailNormalized,
+      name: dto.name,
+      timezone: dto.timezone,
+      passwordHash: await argon2.hash(dto.password),
+    })
       .catch((err: { code?: string }) => {
         if (err.code === 'P2002') throw new ConflictException('Email already registered'); // signup race
         throw err;
