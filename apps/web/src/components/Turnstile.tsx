@@ -1,0 +1,55 @@
+import { useEffect, useRef } from 'react';
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (el: HTMLElement, opts: Record<string, unknown>) => string;
+      remove: (id: string) => void;
+    };
+  }
+}
+
+const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
+/** Sent when the widget can't run (Cloudflare unreachable). The API only accepts it if siteverify is down too. */
+export const TURNSTILE_UNAVAILABLE = 'unavailable';
+
+/**
+ * Cloudflare Turnstile (explicit render; script tag is in index.html).
+ * Tokens are single-use: remount with a new `key` after each submit to get a fresh one.
+ * ponytail: no wrapper library; the explicit-render API is three calls.
+ */
+export function Turnstile({ action, onToken }: { action: string; onToken: (token: string | null) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const cb = useRef(onToken);
+  cb.current = onToken;
+
+  useEffect(() => {
+    if (!SITE_KEY) {
+      cb.current('turnstile-disabled'); // dev without a site key: API skips the check when it has no secret
+      return;
+    }
+    let id: string | undefined;
+    let tries = 0;
+    const timer = setInterval(() => {
+      if (window.turnstile && ref.current) {
+        clearInterval(timer);
+        id = window.turnstile.render(ref.current, {
+          sitekey: SITE_KEY,
+          action,
+          callback: (t: string) => cb.current(t),
+          'expired-callback': () => cb.current(null),
+          'error-callback': () => cb.current(TURNSTILE_UNAVAILABLE),
+        });
+      } else if (++tries > 40) {
+        clearInterval(timer); // script never loaded (~10s): fail open, the API decides
+        cb.current(TURNSTILE_UNAVAILABLE);
+      }
+    }, 250);
+    return () => {
+      clearInterval(timer);
+      if (id) window.turnstile?.remove(id);
+    };
+  }, [action]);
+
+  return <div ref={ref} className="min-h-[65px]" />;
+}

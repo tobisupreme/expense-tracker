@@ -1,0 +1,49 @@
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router';
+import type { AuthResponse } from 'shared';
+import { api } from '../api';
+import { useAuth } from '../auth';
+import { AuthLayout } from '../components/AuthLayout';
+import { GoogleButton } from '../components/GoogleButton';
+import { Turnstile } from '../components/Turnstile';
+import { Alert, Button, Field } from '../components/ui';
+import { useSubmit } from '../useSubmit';
+import { Divider } from './Login';
+
+export function Register() {
+  const { signIn } = useAuth();
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [token, setToken] = useState<string | null>(null);
+  const { pending, error, attempt, run, fields } = useSubmit();
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    run(async () => {
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      signIn(await api<AuthResponse>('/auth/register', { body: { ...form, timezone, turnstileToken: token } }));
+      navigate('/');
+    });
+  };
+
+  // Disposable-domain (422) and duplicate (409) errors belong on the email field.
+  const emailError = fields.email ?? (error && [409, 422].includes(error.status) ? error.message : undefined);
+
+  return (
+    <AuthLayout title="Create your account" footer={<>Already have an account? <Link className="font-medium text-brand-700 underline" to="/login">Sign in</Link></>}>
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        {error && !emailError && <Alert>{error.message}</Alert>}
+        <Field label="Name" autoComplete="name" required value={form.name} onChange={set('name')} error={fields.name} />
+        <Field label="Email" type="email" autoComplete="email" required value={form.email} onChange={set('email')} error={emailError} />
+        <Field label="Password" type="password" autoComplete="new-password" required minLength={10} value={form.password} onChange={set('password')} error={fields.password} hint="At least 10 characters" />
+        <Turnstile key={attempt} action="register" onToken={setToken} />
+        <Button type="submit" className="w-full" disabled={pending || !token}>
+          {pending ? 'Creating account…' : 'Create account'}
+        </Button>
+      </form>
+      <Divider />
+      <GoogleButton />
+    </AuthLayout>
+  );
+}
