@@ -1,0 +1,118 @@
+import { z } from 'zod';
+import { isCurrency } from './money.js';
+
+export const IsoDate = z.iso.date(); // YYYY-MM-DD
+export const Currency = z.string().trim().toUpperCase().refine(isCurrency, 'Unknown currency code');
+export const AmountMinor = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+export const IntervalUnitSchema = z.enum(['day', 'week', 'month', 'year']);
+export const ExpenseKind = z.enum(['recurring', 'one_off']);
+export const ExpenseStatus = z.enum(['active', 'paused', 'cancelled']);
+export type ExpenseStatus = z.infer<typeof ExpenseStatus>;
+
+const ScheduleInput = z.object({ unit: IntervalUnitSchema, count: z.number().int().min(1).max(1000) });
+const optionalText = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
+
+const ExpenseFields = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(120),
+  categoryId: z.uuid().nullish(),
+  provider: optionalText(120),
+  amountMinor: AmountMinor,
+  currency: Currency,
+  paymentMethodId: z.uuid().nullish(),
+  autoRenew: z.boolean().default(false),
+  status: ExpenseStatus.default('active'),
+  notes: optionalText(2000),
+  nextDueDate: IsoDate.nullish(),
+});
+
+export const ExpenseCreate = z.discriminatedUnion('kind', [
+  ExpenseFields.extend({ kind: z.literal('recurring'), schedule: ScheduleInput }),
+  // One-off: either a future bill (nextDueDate) or a logged spend (paidOn), or neither yet ("needs a date").
+  ExpenseFields.extend({ kind: z.literal('one_off'), paidOn: IsoDate.nullish() }).refine(
+    (e) => !(e.paidOn && e.nextDueDate),
+    { path: ['paidOn'], message: 'Choose either a due date or a paid date' },
+  ),
+]);
+export type ExpenseCreate = z.input<typeof ExpenseCreate>;
+
+export const ExpenseUpdate = ExpenseFields.partial().extend({ schedule: ScheduleInput.optional() });
+export type ExpenseUpdate = z.input<typeof ExpenseUpdate>;
+
+export const ExpenseListQuery = z.object({
+  status: ExpenseStatus.optional(),
+  kind: ExpenseKind.optional(),
+  categoryId: z.uuid().optional(),
+  q: z.string().trim().max(120).optional(),
+  sort: z.enum(['nextDueDate', 'amount', 'name']).default('nextDueDate'),
+  order: z.enum(['asc', 'desc']).default('asc'),
+});
+
+const Named = z.object({ id: z.string(), name: z.string() });
+
+export const Expense = z.object({
+  id: z.string(),
+  kind: ExpenseKind,
+  name: z.string(),
+  category: Named.nullable(),
+  provider: z.string().nullable(),
+  amountMinor: z.number(),
+  currency: z.string(),
+  paymentMethod: Named.nullable(),
+  autoRenew: z.boolean(),
+  status: ExpenseStatus,
+  notes: z.string().nullable(),
+  schedule: z.object({ unit: IntervalUnitSchema, count: z.number(), anchorDay: z.number().nullable() }).nullable(),
+  nextDueDate: z.string().nullable(),
+  missedPeriods: z.number(),
+  monthlyEquivalentMinor: z.number().nullable(),
+  annualEquivalentMinor: z.number().nullable(),
+  settledAt: z.string().nullable(),
+  source: z.enum(['manual', 'import']),
+  createdAt: z.string(),
+});
+export type Expense = z.infer<typeof Expense>;
+
+export const PayRequest = z.object({
+  paidOn: IsoDate.optional(),
+  amountMinor: AmountMinor.optional(),
+  note: optionalText(500),
+});
+export type PayRequest = z.input<typeof PayRequest>;
+
+export const Payment = z.object({
+  id: z.string(),
+  expenseId: z.string(),
+  expenseName: z.string(),
+  categoryName: z.string().nullable(),
+  paidOn: z.string(),
+  amountMinor: z.number(),
+  currency: z.string(),
+  forDueDate: z.string().nullable(),
+  note: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type Payment = z.infer<typeof Payment>;
+
+export const PaymentUpdate = z.object({
+  paidOn: IsoDate.optional(),
+  amountMinor: AmountMinor.optional(),
+  note: optionalText(500),
+});
+export type PaymentUpdate = z.input<typeof PaymentUpdate>;
+
+export const PaymentListQuery = z.object({
+  expenseId: z.uuid().optional(),
+  from: IsoDate.optional(),
+  to: IsoDate.optional(),
+});
+
+export const PayResponse = z.object({ expense: Expense, payment: Payment });
+export type PayResponse = z.infer<typeof PayResponse>;
+
+// Categories & payment methods share one shape.
+export const NamedItem = Named;
+export type NamedItem = z.infer<typeof Named>;
+export const NamedItemRequest = z.object({ name: z.string().trim().min(1, 'Name is required').max(60) });
+
+export const DEFAULT_CATEGORIES = ['Housing', 'Utilities', 'Finance', 'Health', 'Subscriptions', 'Other'];
+export const DEFAULT_PAYMENT_METHODS = ['Bank Transfer', 'Debit Card', 'Credit Card', 'Cash', 'Other'];
