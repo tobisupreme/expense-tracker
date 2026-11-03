@@ -19,16 +19,23 @@ const ExpenseFields = z.object({
   amountMinor: AmountMinor,
   currency: Currency,
   paymentMethodId: z.uuid().nullish(),
-  autoRenew: z.boolean().default(false),
-  status: ExpenseStatus.default('active'),
+  autoRenew: z.boolean(),
+  status: ExpenseStatus,
   notes: optionalText(2000),
   nextDueDate: IsoDate.nullish(),
 });
 
+// Defaults apply on create only. (On ExpenseFields they would survive .partial() and silently
+// overwrite autoRenew/status on every PATCH.)
+const CreateFields = ExpenseFields.extend({
+  autoRenew: z.boolean().default(false),
+  status: ExpenseStatus.default('active'),
+});
+
 export const ExpenseCreate = z.discriminatedUnion('kind', [
-  ExpenseFields.extend({ kind: z.literal('recurring'), schedule: ScheduleInput }),
+  CreateFields.extend({ kind: z.literal('recurring'), schedule: ScheduleInput }),
   // One-off: either a future bill (nextDueDate) or a logged spend (paidOn), or neither yet ("needs a date").
-  ExpenseFields.extend({ kind: z.literal('one_off'), paidOn: IsoDate.nullish() }).refine(
+  CreateFields.extend({ kind: z.literal('one_off'), paidOn: IsoDate.nullish() }).refine(
     (e) => !(e.paidOn && e.nextDueDate),
     { path: ['paidOn'], message: 'Choose either a due date or a paid date' },
   ),
