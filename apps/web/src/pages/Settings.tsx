@@ -4,6 +4,7 @@ import type { User } from 'shared';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { CalendarFeed } from '../components/CalendarFeed';
+import { DataExport } from '../components/DataExport';
 import { TaxonomyManager } from '../components/TaxonomyManager';
 import { Alert, Button, Card, Field, SelectField } from '../components/ui';
 import { useSubmit } from '../useSubmit';
@@ -20,6 +21,7 @@ export function Settings() {
         <TaxonomyManager kind="payment-methods" title="Payment methods" singular="payment method" deleteHint="Expenses using it keep everything except the method." />
       </div>
       <CalendarFeed />
+      <DataExport />
       <Password />
       <DeleteAccount />
     </div>

@@ -2,7 +2,6 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router';
 import { useAuth } from './auth';
 import { AppLayout } from './components/AppLayout';
-import { Admin } from './pages/Admin';
 import { AuthCallback, VerifyEmail } from './pages/AuthReturn';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';
@@ -11,10 +10,13 @@ import { Register } from './pages/Register';
 import { ExpenseDetail } from './pages/ExpenseDetail';
 import { ExpenseFormPage } from './pages/ExpenseForm';
 import { Expenses } from './pages/Expenses';
+import { Import } from './pages/Import';
 import { Payments } from './pages/Payments';
 import { Settings } from './pages/Settings';
 
 // Heavy pages (FullCalendar, charts) load on demand so the main bundle stays small.
+const Analytics = lazy(() => import('./pages/Analytics').then((m) => ({ default: m.Analytics })));
+const Admin = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Admin })));
 const CalendarPage = lazy(() => import('./pages/Calendar').then((m) => ({ default: m.CalendarPage })));
 
 function RequireAuth() {
@@ -51,7 +53,9 @@ export function App() {
             <Route path="/expenses/:id/edit" element={<ExpenseFormPage key="edit" />} />
             <Route path="/payments" element={<Payments />} />
             <Route path="/settings" element={<Settings />} />
-            <Route path="/admin" element={<Admin />} />
+            <Route path="/admin" element={<Suspense fallback={null}><Admin /></Suspense>} />
+            <Route path="/analytics" element={<Suspense fallback={null}><Analytics /></Suspense>} />
+            <Route path="/import" element={<Import />} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

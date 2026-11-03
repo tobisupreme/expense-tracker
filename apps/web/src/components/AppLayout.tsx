@@ -11,6 +11,8 @@ export function AppLayout() {
     { to: '/expenses', label: 'Expenses' },
     { to: '/calendar', label: 'Calendar' },
     { to: '/payments', label: 'Payments' },
+    { to: '/analytics', label: 'Analytics' },
+    { to: '/import', label: 'Import' },
     { to: '/settings', label: 'Settings' },
     ...(user?.isAdmin ? [{ to: '/admin', label: 'Admin' }] : []),
   ];

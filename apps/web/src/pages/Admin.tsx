@@ -2,17 +2,32 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import type { AppSettings, DomainOverride, EmailCheckResult } from 'shared';
 import { api } from '../api';
+import { AdminMetrics } from '../components/AdminMetrics';
 import { Alert, Button, Card, Field, SelectField } from '../components/ui';
 import { useSubmit } from '../useSubmit';
 
-// ponytail: settings only for now; the analytics panels join this page in M5.
 export function Admin() {
+  const [tab, setTab] = useState<'metrics' | 'settings'>('metrics');
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Admin</h1>
-      <DisposableToggle />
-      <DomainOverrides />
-      <AddressChecker />
+      <div role="tablist" className="inline-flex rounded-md border border-stone-300 bg-white p-0.5">
+        {(['metrics', 'settings'] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
+            className={`rounded px-4 py-1.5 text-sm ${tab === t ? 'bg-brand-700 text-white' : 'text-stone-700'}`}>
+            {t === 'metrics' ? 'Metrics' : 'Settings'}
+          </button>
+        ))}
+      </div>
+      {tab === 'metrics' ? (
+        <AdminMetrics />
+      ) : (
+        <>
+          <DisposableToggle />
+          <DomainOverrides />
+          <AddressChecker />
+        </>
+      )}
     </div>
   );
 }
