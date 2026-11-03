@@ -7,6 +7,7 @@ Product and technical specs live in [`docs/`](docs/PRD.md).
 |-----|------|-------|-----------|
 | API | `apps/api` | NestJS + Prisma + Postgres | Node host / Docker |
 | Web | `apps/web` | React + Vite (static SPA) | Any static host |
+| Site | `apps/site` | Astro (static marketing pages, indexed) | Any static host, apex domain |
 | Shared | `packages/shared` | Zod schemas shared by both | (compiled into each app) |
 
 ## Prerequisites
@@ -21,6 +22,7 @@ cp apps/web/.env.example apps/web/.env
 pnpm --filter api migrate            # apply DB migrations
 pnpm dev:api                         # http://localhost:3000/v1/health
 pnpm dev:web                         # http://localhost:5173
+pnpm --filter site dev               # http://localhost:4321 (marketing site)
 ```
 
 ## Checks

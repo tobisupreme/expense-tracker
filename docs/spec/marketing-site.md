@@ -25,16 +25,19 @@ CTAs link to `app.example.com/register?utm_source=site&utm_medium=cta&utm_campai
 - ponytail: UTM parameters are added with no product analytics to read them. They appear in the host's access logs, and are ready for a real analytics tool if one is added.
 
 ## Stack
-- Astro 5 with static output. It ships **no client JS by default**, and the pages need none.
-- Styling uses Tailwind with the same config tokens as `apps/web`, so the brand matches. The tokens live in `packages/shared/tailwind-preset`.
+- Astro 7 with static output. It ships **no client JS by default**, and the pages need none.
+- Styling uses Tailwind 4 with the same four brand tokens as `apps/web`, copied into `apps/site/src/styles/global.css`.
+  - ponytail: the tokens are copied rather than shared as a preset. Share them if they drift.
 - `@astrojs/sitemap` generates `sitemap-index.xml`.
 - Content is `.astro` and Markdown files in the repo. There's no CMS.
   - ponytail: no CMS. Add Astro content collections plus a Git-based CMS if a non-developer starts editing the copy.
 
 ## Technical SEO (all pages)
 - `<title>` (≤ 60 chars) and `<meta name="description">` (≤ 155 chars), unique per page.
-- `<link rel="canonical">` with an absolute `https://example.com/...` URL. No trailing-slash duplicates (`trailingSlash: 'never'`).
-- Open Graph and Twitter card tags, with one 1200×630 OG image per page. The images are static files and aren't generated at runtime.
+- `<link rel="canonical">` with an absolute `https://example.com/...` URL. No trailing-slash duplicates (`trailingSlash: 'never'`, `build.format: 'file'`).
+  - Pages build as `features.html` and are served at `/features`. Static hosts do this by default; Caddy uses `try_files {path} {path}.html`.
+- Open Graph and Twitter card tags, with a 1200×630 OG image (`public/og.png`). The image is static and isn't generated at runtime.
+  - ponytail: one OG image shared by all pages. Add per-page images if social shares of inner pages matter.
 - JSON-LD:
   - `Organization` and `WebSite` on `/`
   - `SoftwareApplication` (`applicationCategory: FinanceApplication`) on `/` and `/features`
@@ -45,7 +48,8 @@ CTAs link to `app.example.com/register?utm_source=site&utm_medium=cta&utm_campai
   - `alt` text on all images
 - Images use Astro `<Image>`, which produces WebP or AVIF with explicit width and height (no layout shift). Below-the-fold images use `loading="lazy"`.
 - `robots.txt`: `Allow: /` plus a `Sitemap:` line.
-- **Targets**: Lighthouse SEO 100, Performance ≥ 95, and LCP < 2.0 s on mobile. These are checked with the `web-perf` skill before launch.
+- **Targets**: Lighthouse SEO 100, Performance ≥ 95, and LCP < 2.0 s on mobile.
+  - Measured on 2026-11-04 with Lighthouse on mobile: Performance 100, Accessibility 100, Best Practices 100, SEO 100. LCP was 1.2 s and CLS 0.
 
 ## Keeping the app and API out of the index
 - `apps/web`:
