@@ -21,7 +21,7 @@ Headers are matched case-insensitively, ignoring surrounding whitespace and a tr
 Parsing uses `papaparse` on the API. It handles quoted fields like `"120,000.00"`.
 
 ## Flow
-1. **Upload** → `POST /import/preview`. The server parses and validates the file and returns rows with errors and warnings. Nothing is written.
+1. **Upload** → the browser reads the file and sends its text as JSON to `POST /import/preview`. The server parses and validates the file and returns rows with errors and warnings. Nothing is written.
 2. **Preview** screen shows a table with an error or warning badge on each row.
    - Rows with errors are unchecked and can't be imported until fixed.
    - Due dates and other fields can be edited inline.
@@ -58,4 +58,4 @@ A preview row is a **possible duplicate** when the user already has a non-cancel
 - Later: Water bill (1 Jan 2027).
 - Total for NGN: monthly ₦336,400 and annual ₦4,036,800, which matches the sum of the CSV's Annual Cost column.
 
-This file is the import e2e test fixture.
+The test fixture is `apps/api/test/fixtures/sample-expenses.csv`. It's a **sanitised** copy of this file: same amounts, dates and quirks, with personal names replaced ("Insurance" becomes "Insurance"). The original spreadsheet is git-ignored.

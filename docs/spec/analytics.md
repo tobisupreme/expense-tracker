@@ -29,7 +29,8 @@ There's no FX conversion, so every chart shows **one currency at a time**.
 | 6 | Top providers | Table: provider, payments, total | payments |
 | 7 | Expected vs actual | Table of recurring expenses where the actual average differs from the expected amount by more than 5% | payments vs `amount_minor` |
 
-- **Chart library**: Recharts.
+- **Chart library**: Recharts. Charts have no entrance animation, and every chart has a "Show as table" view.
+- **Aggregation**: user panels aggregate the user's payments in TypeScript. Admin panels use SQL `COUNT`/`GROUP BY`.
 - **Visual conventions**: the chart conventions from the `dataviz` skill are applied at build time (palette, light/dark, tooltips).
 - **Empty state**: "Mark a few payments to see trends", with a link to the dashboard.
 

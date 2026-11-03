@@ -111,7 +111,7 @@ See `email-policy.md`:
 - `/admin/email-domains`: block/allow overrides and the address checker
 
 ## Import
-| POST | /import/preview | multipart `file` (CSV, max 1 MB). Returns `{rows:[{line, data, errors[], warnings[], duplicateOf: expenseId\|null, selected: boolean}], newCategories[], newPaymentMethods[]}`. Writes nothing. |
+| POST | /import/preview | JSON `{csv: string}` (the file's text, max 1 MB). There's no multipart and no upload middleware. Returns `{rows:[{line, data, errors[], warnings[], duplicateOf: expenseId\|null, selected: boolean}], newCategories[], newPaymentMethods[]}`. Writes nothing. |
 | POST | /import/commit | `{rows:[ExpenseCreate]}`: the edited rows from the preview. Runs in one transaction, sets `source='import'` on the created expenses, and returns `{created: n}`. |
 
 ## Export
