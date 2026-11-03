@@ -5,3 +5,5 @@ export * from './dates.js';
 export * from './recurrence.js';
 export * from './money.js';
 export * from './expenses.js';
+export * from './dashboard.js';
+export * from './calendar.js';
