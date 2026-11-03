@@ -5,26 +5,21 @@ import { UserId } from '../common/auth.decorators';
 import { fromDbDate, toDbDate } from '../common/dates';
 import { ZodPipe } from '../common/zod.pipe';
 import { PrismaService } from '../prisma/prisma.service';
+import { ExpensesService } from './expenses.service';
 import { paymentInclude, scheduleOf, toPaymentDto } from './mappers';
 
 const Id = new ParseUUIDPipe({ errorHttpStatusCode: 404 });
 
 @Controller('payments')
 export class PaymentsController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly expenses: ExpensesService,
+  ) {}
 
   @Get()
-  async list(@UserId() userId: string, @Query(new ZodPipe(PaymentListQuery)) q: z.output<typeof PaymentListQuery>) {
-    const rows = await this.prisma.payment.findMany({
-      where: {
-        userId,
-        expenseId: q.expenseId,
-        paidOn: { gte: q.from ? toDbDate(q.from) : undefined, lte: q.to ? toDbDate(q.to) : undefined },
-      },
-      include: paymentInclude,
-      orderBy: [{ paidOn: 'desc' }, { createdAt: 'desc' }],
-    });
-    return rows.map(toPaymentDto);
+  list(@UserId() userId: string, @Query(new ZodPipe(PaymentListQuery)) q: z.output<typeof PaymentListQuery>) {
+    return this.expenses.listPayments(userId, q);
   }
 
   @Patch(':id')

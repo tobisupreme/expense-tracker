@@ -48,6 +48,19 @@ export class ExpensesService {
     return rows.map((r) => toExpenseDto(r, today));
   }
 
+  async listPayments(userId: string, q: { expenseId?: string; from?: string; to?: string }) {
+    const rows = await this.prisma.payment.findMany({
+      where: {
+        userId,
+        expenseId: q.expenseId,
+        paidOn: { gte: q.from ? toDbDate(q.from) : undefined, lte: q.to ? toDbDate(q.to) : undefined },
+      },
+      include: paymentInclude,
+      orderBy: [{ paidOn: 'desc' }, { createdAt: 'desc' }],
+    });
+    return rows.map(toPaymentDto);
+  }
+
   async get(userId: string, id: string) {
     return toExpenseDto(await this.find(userId, id), await userToday(this.prisma, userId));
   }

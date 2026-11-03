@@ -41,3 +41,56 @@ export function resetPassword(to: string, name: string, token: string): Mail {
   };
 }
 export { esc };
+
+type DigestItem = { name: string; amountMinor: number; currency: string; nextDueDate: string | null; missedPeriods: number };
+type DigestBuckets = { pastDue: DigestItem[]; dueToday: DigestItem[]; upcoming: DigestItem[] };
+
+const plural = (n: number, word: string) => `${n} ${word}`;
+
+/** "2 past due, 1 due today, 3 upcoming" (zero parts omitted). */
+export function digestSubject(b: DigestBuckets): string {
+  return [
+    b.pastDue.length && plural(b.pastDue.length, 'past due'),
+    b.dueToday.length && plural(b.dueToday.length, 'due today'),
+    b.upcoming.length && plural(b.upcoming.length, 'upcoming'),
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+export function digest(
+  to: string,
+  name: string,
+  b: DigestBuckets,
+  fmt: { money: (minor: number, currency: string) => string; date: (iso: string) => string },
+): Mail {
+  const line = (i: DigestItem) =>
+    `${i.name} · ${fmt.money(i.amountMinor, i.currency)} · ${i.nextDueDate ? fmt.date(i.nextDueDate) : ''}${i.missedPeriods > 1 ? ` · ${i.missedPeriods} periods missed` : ''}`;
+  const sections: [string, DigestItem[], string][] = [
+    ['Past due', b.pastDue, '#b91c1c'],
+    ['Due today', b.dueToday, '#0f172a'],
+    ['Coming up', b.upcoming, '#0f172a'],
+  ];
+  const text = [
+    `Hi ${name},`,
+    '',
+    ...sections.flatMap(([title, items]) => (items.length ? [`${title}:`, ...items.map((i) => `- ${line(i)}`), ''] : [])),
+    `Open your dashboard: ${env.WEB_ORIGIN}`,
+    `Manage reminders: ${env.WEB_ORIGIN}/settings`,
+  ].join('\n');
+  const html = layout(
+    `<p>Hi ${esc(name)},</p>` +
+      sections
+        .filter(([, items]) => items.length)
+        .map(
+          ([title, items, color]) =>
+            `<h3 style="margin:20px 0 6px;color:${color}">${title}</h3><ul style="padding-left:18px;margin:0">${items
+              .map((i) => `<li style="margin:4px 0">${esc(line(i))}</li>`)
+              .join('')}</ul>`,
+        )
+        .join('') +
+      `<p style="margin-top:24px"><a href="${env.WEB_ORIGIN}" style="display:inline-block;background:#0f172a;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Open dashboard</a></p>
+<p style="font-size:12px;color:#64748b"><a href="${env.WEB_ORIGIN}/settings">Manage reminders</a></p>`,
+  );
+  return { to, subject: digestSubject(b), text, html };
+}

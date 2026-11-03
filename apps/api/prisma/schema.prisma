@@ -30,6 +30,7 @@ model User {
   paymentMethods PaymentMethod[]
   expenses       Expense[]
   payments       Payment[]
+  reminderLogs   ReminderLog[]
 
   @@map("users")
 }
@@ -206,4 +207,21 @@ model Payment {
   @@index([userId, paidOn])
   @@index([expenseId])
   @@map("payments")
+}
+
+enum ReminderStatus {
+  sent
+  failed
+}
+
+/// One row per user per local day: makes the digest idempotent across retries and instances.
+model ReminderLog {
+  userId     String         @map("user_id") @db.Uuid
+  digestDate DateTime       @map("digest_date") @db.Date
+  status     ReminderStatus
+  sentAt     DateTime       @default(now()) @map("sent_at") @db.Timestamptz
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, digestDate])
+  @@map("reminder_log")
 }

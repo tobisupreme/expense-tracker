@@ -1,9 +1,15 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AdminController } from './admin/admin.controller';
 import { AuthController } from './auth/auth.controller';
+import { CalendarController } from './calendar/calendar.controller';
+import { CalendarService } from './calendar/calendar.service';
+import { DashboardController } from './dashboard/dashboard.controller';
+import { DevController } from './reminders/dev.controller';
+import { RemindersService } from './reminders/reminders.service';
 import { AuthService } from './auth/auth.service';
 import { GoogleService } from './auth/google.service';
 import { JwtGuard } from './auth/jwt.guard';
@@ -25,6 +31,7 @@ import { MeController } from './users/me.controller';
     JwtModule.register({ global: true, secret: env.JWT_SECRET, signOptions: { expiresIn: '15m' } }),
     // In-memory counters: correct only with ONE API instance (docs/spec/architecture.md#storage-decisions).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
+    ScheduleModule.forRoot(),
   ],
   controllers: [
     HealthController,
@@ -35,7 +42,10 @@ import { MeController } from './users/me.controller';
     PaymentsController,
     CategoriesController,
     PaymentMethodsController,
+    DashboardController,
+    CalendarController,
+    DevController,
   ],
-  providers: [{ provide: APP_GUARD, useClass: JwtGuard }, AuthService, GoogleService, MailService, EmailPolicyService, ExpensesService],
+  providers: [{ provide: APP_GUARD, useClass: JwtGuard }, AuthService, GoogleService, MailService, EmailPolicyService, ExpensesService, CalendarService, RemindersService],
 })
 export class AppModule {}
