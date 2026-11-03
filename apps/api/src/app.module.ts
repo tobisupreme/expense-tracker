@@ -4,11 +4,15 @@ import { JwtModule } from '@nestjs/jwt';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AdminController } from './admin/admin.controller';
+import { MetricsController } from './admin/metrics.controller';
+import { AnalyticsController } from './analytics/analytics.controller';
 import { AuthController } from './auth/auth.controller';
 import { CalendarController } from './calendar/calendar.controller';
 import { CalendarService } from './calendar/calendar.service';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { DevController } from './reminders/dev.controller';
+import { ExportController } from './import/export.controller';
+import { ImportController } from './import/import.controller';
 import { RemindersService } from './reminders/reminders.service';
 import { AuthService } from './auth/auth.service';
 import { GoogleService } from './auth/google.service';
@@ -45,6 +49,10 @@ import { MeController } from './users/me.controller';
     DashboardController,
     CalendarController,
     DevController,
+    ImportController,
+    ExportController,
+    AnalyticsController,
+    MetricsController,
   ],
   providers: [{ provide: APP_GUARD, useClass: JwtGuard }, AuthService, GoogleService, MailService, EmailPolicyService, ExpensesService, CalendarService, RemindersService],
 })

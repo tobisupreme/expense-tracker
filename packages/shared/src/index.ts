@@ -7,3 +7,5 @@ export * from './money.js';
 export * from './expenses.js';
 export * from './dashboard.js';
 export * from './calendar.js';
+export * from './import.js';
+export * from './analytics.js';

@@ -7,3 +7,4 @@ dist/
 coverage/
 .astro/
 apps/api/src/generated/
+/RecurringExpenses*.csv
