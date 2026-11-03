@@ -1,0 +1,66 @@
+# Web Client Spec (React + Vite)
+
+## Principles
+- TanStack Query owns all server state, so there's no Redux or Zustand.
+  - Mutations (pay, skip, edit) invalidate the `dashboard` and `expenses` queries.
+- Forms use controlled components with the shared Zod schemas, through `zod.safeParse` on submit.
+  - ponytail: no form library. Add react-hook-form if the forms grow beyond the expense form.
+- Inputs are native: `<input type="date">`, `<select>` and `<input inputmode="decimal">` for amounts.
+- The layout is responsive and mobile-first. Accessibility basics are required: labels on every input, visible focus, and status that isn't conveyed by color alone (badges carry text).
+
+## Auth handling
+- The access token is held in memory in a module-level variable.
+- On app load, the client calls `POST /auth/refresh`. Success means the user is logged in. A 401 sends them to `/login`.
+- The fetch wrapper:
+  - attaches the Bearer token
+  - retries once after a refresh when it gets a 401
+  - sends `credentials: 'include'` on calls to `/auth/*`
+- `/auth/callback` is the landing route after Google OAuth. It calls refresh and then goes to `/`.
+
+## Routes
+| Route | Screen |
+|-------|--------|
+| `/login`, `/register`, `/forgot-password`, `/reset-password?token=`, `/verify-email?token=` | Auth screens. Login also has a "Continue with Google" button. Register, login and forgot-password include the Turnstile widget (`turnstile.md`). On register, a 422 disposable-email error is shown on the email field. |
+| `/` | **Dashboard** |
+| `/expenses` | Expense list |
+| `/expenses/new`, `/expenses/:id/edit` | Expense form |
+| `/expenses/:id` | Expense detail with payment history |
+| `/payments` | All payments (history), filterable by month |
+| `/import` | CSV upload → preview → commit |
+| `/calendar` | Calendar with month, week and agenda views (`calendar.md`) |
+| `/analytics` | User analytics (`analytics.md` §1) |
+| `/admin` | Admin analytics, plus a **Settings** tab with:<br>- the "Allow disposable email addresses" switch<br>- the domain override table (add a block/allow domain, remove it)<br>- an "address checker" input<br><br>Shown only when `me.isAdmin`; the API enforces access too. |
+| `/settings` | Profile, timezone, lead days, digest toggle, data export (expenses CSV, payments CSV), calendar feed (enable/copy/regenerate/disable), password, categories, payment methods, delete account |
+
+## Dashboard
+- A banner appears if the email is unverified: "Verify your email to get reminders · Resend". Clicking Resend opens a small dialog with the Turnstile widget.
+- The **Past due** section is shown first and styled red. Each row shows:
+  - name, provider, amount
+  - "due 1 Oct · 2 periods missed"
+  - **Mark paid** and **Skip** buttons (Skip is for recurring items only)
+- **Due today** and **Upcoming** have the same row layout.
+- **Needs a date** rows have a "Set date" button that opens an inline date input.
+- The totals card shows monthly and annual amounts for each currency.
+- The empty state offers "Add an expense" and "Import CSV" buttons.
+
+## Mark paid
+- One click pays today at the expected amount.
+- It shows an "Undo" toast for 5 seconds. Undo calls `DELETE /payments/:id` and then `PATCH` with the previous due date.
+- A secondary "Pay with details…" link opens a dialog to set the date and actual amount.
+
+## Expense form
+- **Kind** toggle: Recurring / One-off.
+- **Recurring** fields:
+  - a schedule select (Weekly, Monthly, Quarterly, Biannual, Yearly, Custom…). Custom shows "Every [N] [days|weeks|months|years]".
+  - the next due date
+  - a preview line: "Next: 1 Dec, 1 Jan, 1 Feb"
+- **One-off**: a radio for "Due on [date]" or "Already paid on [date]".
+- Category and payment method selects include an "+ Add new" option.
+- Currency is a select of common codes plus free entry, and defaults to the last used currency.
+
+## Build & deploy
+- Not indexed: `robots.txt` disallows everything and `index.html` has `<meta name="robots" content="noindex">`. The footer links to the site's `/privacy` and `/terms` (`SITE_URL`).
+- `VITE_SITE_URL` is set at build time for those footer links.
+- `VITE_API_URL` and `VITE_TURNSTILE_SITE_KEY` are required at build time.
+- `pnpm --filter web build` outputs to `dist/`.
+- Static hosts need an SPA fallback to `index.html`. In the Docker image, the Caddy config `try_files {path} /index.html` handles this.
