@@ -1,12 +1,14 @@
 import { Controller, Get, HttpCode, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { HealthResponse } from 'shared';
+import { Public } from '../common/auth.decorators';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Controller('health')
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
 
+  @Public()
   @Get()
   @HttpCode(200)
   async check(@Res({ passthrough: true }) res: Response): Promise<HealthResponse> {

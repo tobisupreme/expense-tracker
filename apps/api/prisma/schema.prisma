@@ -7,3 +7,102 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+model User {
+  id                String    @id @default(uuid()) @db.Uuid
+  email             String // as typed; mail is sent here
+  emailNormalized   String    @unique @map("email_normalized") // identity; see docs/spec/email-policy.md
+  emailVerifiedAt   DateTime? @map("email_verified_at") @db.Timestamptz
+  passwordHash      String?   @map("password_hash")
+  googleSub         String?   @unique @map("google_sub")
+  name              String
+  timezone          String
+  leadDays          Int       @default(3) @map("lead_days")
+  digestEnabled     Boolean   @default(true) @map("digest_enabled")
+  calendarTokenHash String?   @unique @map("calendar_token_hash")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  refreshTokens RefreshToken[]
+  emailTokens   EmailToken[]
+  activity      UserActivity[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  rotatedAt DateTime? @map("rotated_at") @db.Timestamptz // replaced by a newer token (grace window applies)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz // logout / reset / theft: dead immediately
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+enum EmailTokenPurpose {
+  verify
+  reset
+}
+
+model EmailToken {
+  id        String            @id @default(uuid()) @db.Uuid
+  userId    String            @map("user_id") @db.Uuid
+  purpose   EmailTokenPurpose
+  tokenHash String            @unique @map("token_hash")
+  expiresAt DateTime          @map("expires_at") @db.Timestamptz
+  usedAt    DateTime?         @map("used_at") @db.Timestamptz
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_tokens")
+}
+
+model UserActivity {
+  userId String   @map("user_id") @db.Uuid
+  day    DateTime @db.Date
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@map("user_activity")
+}
+
+model AppSettings {
+  id                    Int      @id @default(1)
+  allowDisposableEmails Boolean  @default(false) @map("allow_disposable_emails")
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("app_settings")
+}
+
+enum DomainOverrideAction {
+  block
+  allow
+}
+
+model EmailDomainOverride {
+  domain    String               @id
+  action    DomainOverrideAction
+  createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("email_domain_overrides")
+}
+
+enum SecurityEventKind {
+  turnstile_reject
+  turnstile_fail_open
+  disposable_reject
+}
+
+model SecurityEvent {
+  id        String            @id @default(uuid()) @db.Uuid
+  kind      SecurityEventKind
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([kind, createdAt])
+  @@map("security_events")
+}
