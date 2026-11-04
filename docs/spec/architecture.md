@@ -81,7 +81,7 @@ SITE_URL=https://example.com
 - Site: any static host. Build with `pnpm --filter site build`, output to `apps/site/dist`.
 
 ### B. Own VPS (Docker)
-`docker-compose.prod.yml` runs the following services:
+`docker-compose.prod.yml` runs the following services. The step-by-step guide is in `docs/deploy.md`.
 - `postgres` with a named volume
 - `api` (image from `apps/api/Dockerfile`; **one replica**; see Storage decisions)
 - `web` (image from `apps/web/Dockerfile`; static files)

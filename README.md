@@ -10,6 +10,9 @@ Product and technical specs live in [`docs/`](docs/PRD.md).
 | Site | `apps/site` | Astro (static marketing pages, indexed) | Any static host, apex domain |
 | Shared | `packages/shared` | Zod schemas shared by both | (compiled into each app) |
 
+## Deploying
+See [`docs/deploy.md`](docs/deploy.md). It covers a PaaS, your own VPS with Docker Compose, and a local rehearsal of the production stack.
+
 ## Prerequisites
 - Node 24+, pnpm 11+, Docker
 

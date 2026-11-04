@@ -52,7 +52,7 @@ The `@nestjs/throttler` limits (10 requests per minute per IP on `/auth/*`) stay
 | siteverify timeout, network error or HTTP 5xx | Fail open. |
 | siteverify returns `success:false` | **Reject.** The token is genuinely bad. |
 | siteverify `error-codes` contains `internal-error` | Fail open. |
-| Widget failed to load or errored in the browser (Cloudflare unreachable from the client) | Fail open. The client sends `turnstileToken: "unavailable"`, and the API allows it *only if* its own reachability probe fails too (a siteverify call with that dummy token times out or returns 5xx). |
+| Widget failed to load, errored, or gave no token within 15 seconds (Cloudflare unreachable or stalled) | Fail open. The client sends `turnstileToken: "unavailable"`, and the API allows it *only if* its own reachability probe fails too (a siteverify call with that dummy token times out or returns 5xx). |
 
 The fail-open logic is meant to cover outages, not hand bots a bypass. A bot that sends `"unavailable"` while Cloudflare is up is rejected, because the probe gets a normal `success:false`.
 
