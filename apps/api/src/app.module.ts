@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { ScheduleModule } from '@nestjs/schedule';
+import { LoggerModule } from 'nestjs-pino';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AdminController } from './admin/admin.controller';
 import { MetricsController } from './admin/metrics.controller';
@@ -26,11 +27,13 @@ import { CategoriesController, PaymentMethodsController } from './taxonomy/taxon
 import { HealthController } from './health/health.controller';
 import { MailService } from './mail/mail.service';
 import { PrismaModule } from './prisma/prisma.module';
+import { httpLogging } from './logger';
 import { MeController } from './users/me.controller';
 
 // ponytail: one flat module; split into feature modules if this file stops fitting on a screen.
 @Module({
   imports: [
+    LoggerModule.forRoot({ pinoHttp: httpLogging }),
     PrismaModule,
     JwtModule.register({ global: true, secret: env.JWT_SECRET, signOptions: { expiresIn: '15m' } }),
     // In-memory counters: correct only with ONE API instance (docs/spec/architecture.md#storage-decisions).

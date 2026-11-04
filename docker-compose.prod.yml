@@ -41,6 +41,8 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-false}
       MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SLOW_QUERY_MS: ${SLOW_QUERY_MS:-500}
 
   web:
     build:
