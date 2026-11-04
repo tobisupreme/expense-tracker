@@ -19,7 +19,7 @@ See [`docs/deploy.md`](docs/deploy.md). It covers a PaaS, your own VPS with Dock
 ## Run locally
 ```sh
 pnpm install
-docker compose up -d                 # Postgres on :5433, Mailpit on :1025 (UI :8025)
+docker compose up -d                 # Postgres on 127.0.0.1:5433 (override with DB_PORT), Mailpit on :1025 (UI :8025)
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env
 pnpm --filter api migrate            # apply DB migrations

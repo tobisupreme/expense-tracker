@@ -6,7 +6,8 @@ services:
       POSTGRES_USER: expense
       POSTGRES_PASSWORD: expense
       POSTGRES_DB: expense
-    ports: ["127.0.0.1:${DB_PORT}:5432"] # 5433 on the host to avoid clashing with other local Postgres
+    # Host port: DB_PORT (default 5433, to avoid clashing with other local Postgres); keep apps/api/.env DATABASE_URL in sync.
+    ports: ["127.0.0.1:${DB_PORT:-5433}:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U expense"]
