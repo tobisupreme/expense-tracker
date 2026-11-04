@@ -28,6 +28,34 @@ pnpm dev:web                         # http://localhost:5173
 pnpm --filter site dev               # http://localhost:4321 (marketing site)
 ```
 
+## Logging
+The API logs through one pino logger: pretty single lines in dev, and JSON on stdout in production.
+- **Requests:** one line per request, e.g. `GET /v1/dashboard 200 63ms`.
+  - Each line carries a request ID and the `userId`.
+  - The level follows the status: 5xx is `error`, 4xx is `warn`.
+  - Health probes aren't logged.
+  - The request ID comes from an upstream `X-Request-Id` (or a new UUID) and is returned in the `X-Request-Id` response header. Ask users for it when they report an error.
+- **Redacted:** auth headers, cookies, passwords and tokens, plus the ICS feed token and OAuth `code`/`state` in URLs.
+- **Startup:** Nest's boot logs are buffered until pino is ready.
+  - One `API listening` line summarises config and features (never secrets) and reports whether the database is reachable.
+  - Any startup failure (bad env, port in use, DI error) is logged as `FATAL: API failed to start` with the reason, and the process exits with code 1. So are uncaught exceptions and unhandled rejections.
+- **SQL:** queries slower than `SLOW_QUERY_MS` (default 500) log at `warn`, and `LOG_LEVEL=debug` logs every query (no params). Query lines carry the request ID of the request that ran them.
+
+| Var | Default | |
+|-----|---------|-|
+| `LOG_LEVEL` | `info` | `trace` · `debug` · `info` · `warn` · `error` |
+| `LOG_PRETTY` | `true` outside production | `false` shows the production JSON locally |
+| `SLOW_QUERY_MS` | `500` | |
+
+## Debugging the API
+| Command | What it does |
+|---------|--------------|
+| `pnpm dev:api:debug` | Watch mode with the inspector on `127.0.0.1:9229`. It re-attaches after each restart. |
+| `pnpm --filter api start:debug` | Built `dist` with the inspector (run `pnpm --filter api build` first) |
+| `pnpm --filter api start:debug:brk` | Same, but **paused before the first line**. Use it to step through startup errors. |
+
+Attach from VS Code with **Run → "Attach to API (:9229)"** (in `.vscode/launch.json`), from Chrome via `chrome://inspect`, or from WebStorm with "Attach to Node.js". Source maps point breakpoints at the `.ts` files.
+
 ## Checks
 ```sh
 pnpm -r typecheck && pnpm -r test && pnpm -r build
