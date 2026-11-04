@@ -5,7 +5,9 @@
     "moduleResolution": "NodeNext",
     "outDir": "dist",
     "rootDir": "src",
-    "declaration": true
+    "declaration": true,
+    // .d.ts.map files let editors jump from an import of 'shared' to packages/shared/src, not dist
+    "declarationMap": true
   },
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"]
