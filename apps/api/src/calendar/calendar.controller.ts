@@ -3,17 +3,17 @@ import {
   Controller,
   Delete,
   Get,
-  Header,
   HttpCode,
   Injectable,
   NotFoundException,
   Param,
   Post,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { addDays, IsoDate } from 'shared';
 import { hashToken, newToken } from '../auth/tokens';
 import { Public, UserId } from '../common/auth.decorators';
@@ -69,15 +69,15 @@ export class CalendarController {
   @Get('feed/:token.ics')
   @UseGuards(FeedThrottlerGuard)
   @Throttle({ default: { limit: 60, ttl: 3_600_000 } })
-  @Header('Content-Type', 'text/calendar; charset=utf-8')
-  @Header('Cache-Control', 'private, max-age=900')
-  @Header('X-Robots-Tag', 'noindex')
-  async feed(@Param('token') token: string) {
+  async feed(@Param('token') token: string, @Res({ passthrough: true }) res: Response) {
     const user = await this.prisma.user.findUnique({
       where: { calendarTokenHash: hashToken(token) },
       select: { id: true, timezone: true },
     });
     if (!user) throw new NotFoundException();
+    // Set only on success, so a 404 stays a normal JSON error response.
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, max-age=900');
     return this.calendar.feed(user.id, user.timezone);
   }
 }
