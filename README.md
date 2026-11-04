@@ -35,6 +35,7 @@ The API logs through one pino logger: pretty single lines in dev, and JSON on st
   - The level follows the status: 5xx is `error`, 4xx is `warn`.
   - Health probes aren't logged.
   - The request ID comes from an upstream `X-Request-Id` (or a new UUID) and is returned in the `X-Request-Id` response header. Ask users for it when they report an error.
+- **Explained failures:** a failed request's line carries the error and validation issues (field and rule, never values). Auth failures also carry the outcome and reason (`wrong_password`, `unknown_email`, `reuse_detected`, …), plus a masked email and a lookup hash. Every error response includes `requestId`, which the web app shows as `Ref: xxxxxxxx`. See [`docs/runbook.md`](docs/runbook.md) for handling an escalation.
 - **Redacted:** auth headers, cookies, passwords and tokens, plus the ICS feed token and OAuth `code`/`state` in URLs.
 - **Startup:** Nest's boot logs are buffered until pino is ready.
   - One `API listening` line summarises config and features (never secrets) and reports whether the database is reachable.
