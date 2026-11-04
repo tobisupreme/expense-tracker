@@ -1,6 +1,20 @@
 import { z } from 'zod';
+import { normalizeDomain } from './email.js';
 
-export const Email = z.string().trim().max(254).pipe(z.email());
+const emailFormat = z.email();
+/**
+ * Validated on the punycode form of the domain, so internationalised domains (user@bücher.de)
+ * pass exactly as normalizeEmail() treats them. The value itself is kept as typed.
+ */
+export const Email = z
+  .string()
+  .trim()
+  .max(254)
+  .refine((v) => {
+    const at = v.lastIndexOf('@');
+    const domain = at > 0 ? normalizeDomain(v.slice(at + 1)) : null;
+    return !!domain && emailFormat.safeParse(`${v.slice(0, at)}@${domain}`).success;
+  }, 'Invalid email address');
 export const Password = z.string().min(10, 'Use at least 10 characters').max(200);
 export const Timezone = z.string().refine((tz) => {
   try {

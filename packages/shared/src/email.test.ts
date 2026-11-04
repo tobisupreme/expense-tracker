@@ -19,3 +19,16 @@ describe('normalizeEmail', () => {
     expect(normalizeEmail(input)).toBeNull();
   });
 });
+
+describe('Email schema', async () => {
+  const { Email } = await import('./auth.js');
+  it.each(['user@bücher.de', 'TesT+account1@example.com', ' padded@example.com ', "o'brien@example.com"])('accepts %s', (e) => {
+    expect(Email.safeParse(e).success).toBe(true);
+  });
+  it.each(['user@localhost', 'no-at-sign', '@example.com', 'user@', 'a@b'])('rejects %s', (e) => {
+    expect(Email.safeParse(e).success).toBe(false);
+  });
+  it('keeps the address as typed (trimmed)', () => {
+    expect(Email.parse(' user@Bücher.de ')).toBe('user@Bücher.de');
+  });
+});
