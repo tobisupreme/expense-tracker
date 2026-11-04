@@ -30,13 +30,19 @@ export function Turnstile({ action, onToken }: { action: string; onToken: (token
     }
     let id: string | undefined;
     let tries = 0;
+    let gotToken = false;
+    // The widget can load and then never call back (Cloudflare hiccup): after 15s, fail open like an outage.
+    const giveUp = setTimeout(() => !gotToken && cb.current(TURNSTILE_UNAVAILABLE), 15_000);
     const timer = setInterval(() => {
       if (window.turnstile && ref.current) {
         clearInterval(timer);
         id = window.turnstile.render(ref.current, {
           sitekey: SITE_KEY,
           action,
-          callback: (t: string) => cb.current(t),
+          callback: (t: string) => {
+            gotToken = true;
+            cb.current(t);
+          },
           'expired-callback': () => cb.current(null),
           'error-callback': () => cb.current(TURNSTILE_UNAVAILABLE),
         });
@@ -47,6 +53,7 @@ export function Turnstile({ action, onToken }: { action: string; onToken: (token
     }, 250);
     return () => {
       clearInterval(timer);
+      clearTimeout(giveUp);
       if (id) window.turnstile?.remove(id);
     };
   }, [action]);

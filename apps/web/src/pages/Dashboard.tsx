@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import type { Dashboard as DashboardT, Expense } from 'shared';
 import { api } from '../api';
 import { DueText, PayActions } from '../components/expense-bits';
-import { Button, Card } from '../components/ui';
+import { Button, buttonClass, Card } from '../components/ui';
 import { money } from '../format';
 import { useInvalidateMoney } from '../queries';
 
@@ -19,7 +19,7 @@ export function Dashboard() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <Link to="/expenses/new"><Button>Add expense</Button></Link>
+        <Link to="/expenses/new" className={buttonClass()}>Add expense</Link>
       </div>
 
       {d.totals.length > 0 && (
@@ -40,8 +40,8 @@ export function Dashboard() {
             <p className="text-lg font-medium">Nothing due. Add your first expense.</p>
             <p className="mt-1 text-sm text-stone-600">Track rent, subscriptions and one-off bills. You’ll see what’s due and what you missed here.</p>
             <div className="mt-4 flex justify-center gap-3">
-              <Link to="/expenses/new"><Button>Add an expense</Button></Link>
-              <Link to="/import"><Button variant="secondary">Import CSV</Button></Link>
+              <Link to="/expenses/new" className={buttonClass()}>Add an expense</Link>
+              <Link to="/import" className={buttonClass('secondary')}>Import CSV</Link>
             </div>
           </div>
         </Card>

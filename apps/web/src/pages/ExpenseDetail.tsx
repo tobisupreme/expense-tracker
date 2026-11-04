@@ -2,7 +2,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../api';
 import { DueText, PayActions, scheduleLabel, StatusBadge } from '../components/expense-bits';
 import { PaymentRows } from '../components/PaymentRows';
-import { Button, Card } from '../components/ui';
+import { Button, buttonClass, Card } from '../components/ui';
 import { money } from '../format';
 import { useExpense, useInvalidateMoney, usePayments } from '../queries';
 
@@ -49,7 +49,7 @@ export function ExpenseDetail() {
           <p className="mt-1 text-sm"><DueText e={e} /></p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link to={`/expenses/${e.id}/edit`}><Button variant="secondary">Edit</Button></Link>
+          <Link to={`/expenses/${e.id}/edit`} className={buttonClass('secondary')}>Edit</Link>
           {e.status === 'cancelled' ? (
             <Button variant="secondary" onClick={() => setStatus('active')}>Reactivate</Button>
           ) : (

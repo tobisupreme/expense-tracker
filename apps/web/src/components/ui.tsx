@@ -9,13 +9,12 @@ const variants: Record<Variant, string> = {
   ghost: 'text-stone-700 hover:bg-stone-200/60',
 };
 
+/** Button look for links too: never nest <button> inside <a>. */
+export const buttonClass = (variant: Variant = 'primary', extra = '') =>
+  `inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed ${variants[variant]} ${extra}`;
+
 export function Button({ variant = 'primary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
-  return (
-    <button
-      className={`inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed ${variants[variant]} ${className}`}
-      {...props}
-    />
-  );
+  return <button className={buttonClass(variant, className)} {...props} />;
 }
 
 const inputCls =

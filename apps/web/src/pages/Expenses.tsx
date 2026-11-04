@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from 'react-router';
 import { DueText, scheduleLabel, StatusBadge } from '../components/expense-bits';
-import { Button, Card, Field, SelectField } from '../components/ui';
+import { buttonClass, Card, Field, SelectField } from '../components/ui';
 import { money } from '../format';
 import { useExpenses, useTaxonomy } from '../queries';
 
@@ -27,7 +27,7 @@ export function Expenses() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Expenses</h1>
-        <Link to="/expenses/new"><Button>Add expense</Button></Link>
+        <Link to="/expenses/new" className={buttonClass()}>Add expense</Link>
       </div>
 
       <Card>

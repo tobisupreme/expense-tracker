@@ -97,6 +97,8 @@ function Password() {
     <Card title={user!.hasPassword ? 'Change password' : 'Set a password'}>
       {!user!.hasPassword && <p className="mb-4 text-sm text-stone-600">You sign in with Google. Set a password to also sign in with email.</p>}
       <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        {/* lets password managers attach the new password to the right account */}
+        <input type="email" autoComplete="username" value={user!.email} readOnly hidden />
         {user!.hasPassword && (
           <Field label="Current password" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrent(e.target.value)} error={fields.currentPassword} />
         )}
