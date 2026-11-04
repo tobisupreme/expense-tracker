@@ -68,7 +68,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod ps   # api should
 ```
 Caddy obtains TLS certificates automatically and adds HSTS, CSP, frame and referrer headers.
 
-Redeploy a single app after `git pull`:
+Manual redeploy of a single app (outside CI, e.g. while debugging on the box):
 ```sh
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build api   # or web / site
 ```
@@ -78,6 +78,87 @@ Back up the database:
 docker compose -f docker-compose.prod.yml --env-file .env.prod exec postgres pg_dump -U expense expense | gzip > backup-$(date +%F).sql.gz
 ```
 - ponytail: backups are manual. Put the line above in a daily cron and copy the files off the box.
+
+## Automated deployment (GitHub Actions → VPS)
+
+`.github/workflows/ci.yml` runs this pipeline:
+
+| Event | What happens |
+|-------|-------------|
+| Pull request | typecheck, tests, builds, and the 3 images are built but **not pushed**. Fork PRs get no secrets. |
+| Push to `main` | checks → images pushed to GHCR (`:sha-<7>`, `:main`) → **deploy waits for approval** |
+| Tag `v1.2.0` | the same, and the images also get `:v1.2.0`. Release with `git tag v1.2.0 && git push origin v1.2.0`. |
+| Actions → CI/CD → **Run workflow** with `image_tag` | redeploys an existing image tag, i.e. a **rollback**. It needs the same approval. |
+
+The **`production` environment** is the approval gate:
+- It needs one reviewer (you).
+- It accepts deployments only from `main` and `v*` tags.
+- Its SSH secrets are released only after approval.
+
+On the server, `deploy/remote-deploy.sh` does the following:
+1. Checks free disk space.
+2. Pulls the images with the job's short-lived token. Nothing is stored on the box.
+3. Backs up the database.
+4. Starts the new version.
+5. Waits for the API healthcheck. If the API never becomes healthy, it **rolls back automatically** to the previous tag. Database migrations are not reverted, so keep migrations backward compatible: add first, remove in a later release.
+6. Prunes old images.
+
+### One-time VPS setup
+On a fresh Ubuntu/Debian VPS (2 GB RAM is plenty):
+```sh
+# as root
+curl -fsSL https://get.docker.com | sh                      # Docker Engine + compose plugin
+adduser --disabled-password --gecos "" deploy
+usermod -aG docker deploy                                   # docker group = root-equivalent: keep this box single-purpose
+ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw enable
+# Docker-published ports bypass ufw; only Caddy publishes any (80/443).
+```
+DNS: point `example.com`, `www.example.com`, `app.example.com` and `api.example.com` (A/AAAA records) at the VPS.
+
+CI's SSH key and the server's host key are both generated **on your machine**, never in CI:
+```sh
+ssh-keygen -t ed25519 -f ./deploy_key -N "" -C "github-actions-deploy"
+ssh root@VPS "install -d -m 700 -o deploy -g deploy ~deploy/.ssh && tee -a ~deploy/.ssh/authorized_keys" < deploy_key.pub
+ssh root@VPS "chown deploy:deploy ~deploy/.ssh/authorized_keys && chmod 600 ~deploy/.ssh/authorized_keys"
+ssh-keyscan -t ed25519 VPS > known_hosts_entry              # compare its fingerprint with the provider's console
+```
+Production config lives only on the server:
+```sh
+scp deploy/.env.prod.example deploy@VPS:expense-tracker.env.prod
+ssh deploy@VPS 'mkdir -p expense-tracker && mv expense-tracker.env.prod expense-tracker/.env.prod && chmod 600 expense-tracker/.env.prod && nano expense-tracker/.env.prod'
+# daily backups at 03:15, kept 14 days:
+ssh deploy@VPS '(crontab -l 2>/dev/null; echo "15 3 * * * cd ~/expense-tracker && bash deploy/backup.sh daily >> backups/cron.log 2>&1") | crontab -'
+```
+
+### GitHub settings
+Repository **variables** (Settings → Secrets and variables → Actions → Variables). These are public values:
+
+| Variable | Example |
+|----------|---------|
+| `VPS_HOST` | `203.0.113.10`. **Setting it is what enables the deploy job.** |
+| `VPS_USER` / `VPS_PORT` / `VPS_DIR` | `deploy` / `22` / `expense-tracker` (these defaults apply if unset) |
+| `SITE_DOMAIN` / `APP_DOMAIN` / `API_DOMAIN` | `example.com` / `app.example.com` / `api.example.com` |
+| `TURNSTILE_SITE_KEY` | the public site key |
+
+**Environment secrets** (Settings → Environments → production → Add secret):
+
+| Secret | Value |
+|--------|-------|
+| `VPS_SSH_KEY` | contents of `deploy_key`. Then delete the local copy. |
+| `VPS_KNOWN_HOSTS` | contents of `known_hosts_entry` |
+
+The web and site images bake their domains in at build time. After setting the variables, push a commit (or re-run the workflow) so the images are rebuilt before the first deploy.
+
+### Disk space on the VPS
+| What grows | Bound |
+|------------|-------|
+| Container logs | `local` log driver, 3 × 10 MB per container (5 containers ≈ 150 MB max) |
+| Images | unused images older than 7 days are pruned after every deploy. The previous release stays for fast rollbacks. |
+| Backups | `backups/*.sql.gz`, kept for 14 days (`BACKUP_KEEP_DAYS`) |
+| Deploys onto a full disk | refused below 3 GB free (`MIN_FREE_GB`), after trying to prune first |
+| Volumes (`pgdata`, `caddy_data`) | **never pruned automatically.** They hold your data and TLS certificates. |
+
+Check usage with `docker system df` and `df -h`. Every deploy prints both at the end of its log.
 
 ### Rehearse it locally first
 `*.localhost` domains get local certificates from Caddy and resolve to loopback, so the whole production stack runs on your machine:
