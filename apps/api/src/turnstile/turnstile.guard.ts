@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { PinoLogger } from 'nestjs-pino';
 import { env } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
 import { verifyTurnstile } from './verify';
@@ -26,6 +27,7 @@ export class TurnstileGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly prisma: PrismaService,
+    private readonly pino: PinoLogger,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -37,7 +39,10 @@ export class TurnstileGuard implements CanActivate {
     }
     const req = ctx.switchToHttp().getRequest<Request>();
     const token = (req.body as { turnstileToken?: unknown } | undefined)?.turnstileToken;
-    if (typeof token !== 'string' || !token) throw new BadRequestException('Bot check required');
+    if (typeof token !== 'string' || !token) {
+      this.pino.assign({ turnstile: { outcome: 'missing_token' } });
+      throw new BadRequestException('Bot check required');
+    }
 
     const action = this.reflector.get<string>(ACTION, ctx.getHandler());
     const { outcome, reason } = await verifyTurnstile({
@@ -48,6 +53,7 @@ export class TurnstileGuard implements CanActivate {
       remoteip: (req.headers['cf-connecting-ip'] as string | undefined) ?? req.ip,
     });
 
+    this.pino.assign({ turnstile: { outcome, reason, action, ...(token === 'unavailable' && { clientReportedUnavailable: true }) } });
     if (outcome === 'pass') return true;
     await this.prisma.securityEvent.create({
       data: { kind: outcome === 'reject' ? 'turnstile_reject' : 'turnstile_fail_open' },

@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { ScheduleModule } from '@nestjs/schedule';
 import { LoggerModule } from 'nestjs-pino';
@@ -18,6 +18,7 @@ import { RemindersService } from './reminders/reminders.service';
 import { AuthService } from './auth/auth.service';
 import { GoogleService } from './auth/google.service';
 import { JwtGuard } from './auth/jwt.guard';
+import { DiagnosticExceptionFilter } from './common/exception.filter';
 import { env } from './config';
 import { EmailPolicyService } from './email-policy/email-policy.service';
 import { ExpensesController } from './expenses/expenses.controller';
@@ -33,7 +34,8 @@ import { MeController } from './users/me.controller';
 // ponytail: one flat module; split into feature modules if this file stops fitting on a screen.
 @Module({
   imports: [
-    LoggerModule.forRoot({ pinoHttp: httpLogging }),
+    // assignResponse: fields added with PinoLogger.assign() also land on the request's completion line.
+    LoggerModule.forRoot({ pinoHttp: httpLogging, assignResponse: true }),
     PrismaModule,
     JwtModule.register({ global: true, secret: env.JWT_SECRET, signOptions: { expiresIn: '15m' } }),
     // In-memory counters: correct only with ONE API instance (docs/spec/architecture.md#storage-decisions).
@@ -57,6 +59,9 @@ import { MeController } from './users/me.controller';
     AnalyticsController,
     MetricsController,
   ],
-  providers: [{ provide: APP_GUARD, useClass: JwtGuard }, AuthService, GoogleService, MailService, EmailPolicyService, ExpensesService, CalendarService, RemindersService],
+  providers: [
+    { provide: APP_GUARD, useClass: JwtGuard },
+    { provide: APP_FILTER, useClass: DiagnosticExceptionFilter },
+    AuthService, GoogleService, MailService, EmailPolicyService, ExpensesService, CalendarService, RemindersService],
 })
 export class AppModule {}

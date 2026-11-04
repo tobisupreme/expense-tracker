@@ -1,5 +1,6 @@
 import { Injectable, UnprocessableEntityException } from '@nestjs/common';
 import { normalizeEmail } from 'shared';
+import { withDiagnostics } from '../common/diag';
 import { PrismaService } from '../prisma/prisma.service';
 import { bundledDomains, checkDisposable } from './disposable';
 
@@ -20,11 +21,12 @@ export class EmailPolicyService {
   async assertAllowedForSignup(email: string): Promise<void> {
     const settings = await this.prisma.appSettings.findUniqueOrThrow({ where: { id: 1 } });
     if (settings.allowDisposableEmails) return;
-    const { disposable } = await this.check(email);
+    const { disposable, matchedBy, normalized } = await this.check(email);
     if (!disposable) return;
     await this.prisma.securityEvent.create({ data: { kind: 'disposable_reject' } });
-    throw new UnprocessableEntityException(
-      "Disposable email addresses aren't allowed. Please use a permanent address.",
+    throw withDiagnostics(
+      new UnprocessableEntityException("Disposable email addresses aren't allowed. Please use a permanent address."),
+      { emailPolicy: { rule: 'disposable', domain: normalized?.split('@')[1], matchedBy } },
     );
   }
 }

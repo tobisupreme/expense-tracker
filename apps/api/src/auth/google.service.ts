@@ -1,5 +1,6 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import type { CookieOptions, Request, Response } from 'express';
+import { PinoLogger } from 'nestjs-pino';
 import { normalizeEmail, Timezone } from 'shared';
 import { env } from '../config';
 import { EmailPolicyService } from '../email-policy/email-policy.service';
@@ -30,6 +31,7 @@ export class GoogleService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly emailPolicy: EmailPolicyService,
+    private readonly pino: PinoLogger,
   ) {}
 
   start(timezone: string | undefined, res: Response): void {
@@ -53,9 +55,10 @@ export class GoogleService {
   }
 
   async callback(req: Request, res: Response): Promise<void> {
-    const fail = (reason: string) => {
+    const fail = (message: string, reason: string) => {
+      this.pino.assign({ auth: { action: 'google_callback', outcome: 'failure', reason } });
       res.clearCookie(STATE_COOKIE, stateCookie);
-      res.redirect(`${env.WEB_ORIGIN}/login?error=${encodeURIComponent(reason)}`);
+      res.redirect(`${env.WEB_ORIGIN}/login?error=${encodeURIComponent(message)}`);
     };
     let saved: { state?: string; tz?: string } = {};
     try {
@@ -64,19 +67,19 @@ export class GoogleService {
       /* treated as missing */
     }
     const { code, state, error } = req.query as Record<string, string | undefined>;
-    if (error) return fail('Google sign-in was cancelled');
-    if (!code || !state || state !== saved.state) return fail('Sign-in expired, please try again');
+    if (error) return fail('Google sign-in was cancelled', `google_error:${error}`);
+    if (!code || !state || state !== saved.state) return fail('Sign-in expired, please try again', !saved.state ? 'state_cookie_missing' : 'state_mismatch');
 
     let profile: GoogleUser;
     try {
       profile = await this.fetchProfile(code);
     } catch (err) {
       this.log.error(`Google exchange failed: ${(err as Error).message}`);
-      return fail('Google sign-in failed, please try again');
+      return fail('Google sign-in failed, please try again', 'token_exchange_failed');
     }
-    if (!profile.email_verified) return fail('Your Google email address is not verified');
+    if (!profile.email_verified) return fail('Your Google email address is not verified', 'google_email_unverified');
     const emailNormalized = normalizeEmail(profile.email);
-    if (!emailNormalized) return fail('Google returned an unusable email address');
+    if (!emailNormalized) return fail('Google returned an unusable email address', 'unusable_email');
 
     let user = await this.prisma.user.findUnique({ where: { googleSub: profile.sub } });
     if (!user) {
@@ -99,7 +102,7 @@ export class GoogleService {
         try {
           await this.emailPolicy.assertAllowedForSignup(profile.email);
         } catch {
-          return fail("Disposable email addresses aren't allowed");
+          return fail("Disposable email addresses aren't allowed", 'disposable_email');
         }
         user = await createUserWithDefaults(this.prisma, {
           email: profile.email,
@@ -113,6 +116,7 @@ export class GoogleService {
     }
 
     res.clearCookie(STATE_COOKIE, stateCookie);
+    this.pino.assign({ auth: { action: 'google_callback', outcome: 'success', userId: user.id } });
     await this.auth.startSession(user, res); // sets the refresh cookie; the SPA calls /auth/refresh next
     res.redirect(`${env.WEB_ORIGIN}/auth/callback`);
   }

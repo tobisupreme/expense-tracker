@@ -22,6 +22,7 @@ function prettyStream() {
       sync: true,
       colorize: true,
       singleLine: true,
+      errorLikeObjectKeys: ['err'], // our `error` summary is plain data: keep it on the line
       translateTime: 'SYS:HH:MM:ss.l',
       // The message already says "GET /v1/x 200 12ms"; keep only the ids. Production JSON keeps everything.
       ignore: 'pid,hostname,service,res,responseTime,req.method,req.url,req.userAgent',
@@ -85,6 +86,10 @@ export const httpLogging: PinoHttpOptions<Req, ServerResponse> = {
   customLogLevel: (req, res, err) => {
     if (err || res.statusCode >= 500) return 'error';
     if (req.url?.startsWith('/v1/health')) return 'silent'; // container health probes every 30s
+    // Every page load of a signed-out visitor asks "am I signed in?": an expected 401, not a warning.
+    if (res.statusCode === 401 && req.url?.startsWith('/v1/auth/refresh') && !/(^|;\s*)rt=/.test(req.headers.cookie ?? '')) {
+      return 'info';
+    }
     if (res.statusCode >= 400) return 'warn';
     return 'info';
   },

@@ -5,10 +5,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { PinoLogger } from 'nestjs-pino';
 import argon2 from 'argon2';
 import type { CookieOptions, Response } from 'express';
 import { normalizeEmail, todayIn, type AuthResponse, type LoginRequest, type RegisterRequest, type User } from 'shared';
 import { adminEmails, env } from '../config';
+import { emailHash, maskEmail } from '../common/diag';
 import { EmailPolicyService } from '../email-policy/email-policy.service';
 import type { User as DbUser } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
@@ -56,7 +58,20 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly mail: MailService,
     private readonly emailPolicy: EmailPolicyService,
+    private readonly log: PinoLogger,
   ) {}
+
+  /**
+   * Puts the outcome of an auth action on this request's log line. The client only ever sees a
+   * generic message; the real reason lives here, so on-call can answer "why couldn't I sign in?".
+   */
+  private audit(action: string, outcome: 'success' | 'failure', fields: Record<string, unknown> = {}) {
+    this.log.assign({ auth: { action, outcome, ...fields } });
+  }
+
+  private who(email: string) {
+    return { email: maskEmail(email), emailHash: emailHash(email, env.JWT_SECRET) };
+  }
 
   // ---------- sessions ----------
 
@@ -76,22 +91,32 @@ export class AuthService {
   }
 
   async refresh(token: string | undefined, res: Response): Promise<AuthResponse> {
-    if (!token) throw new UnauthorizedException();
+    if (!token) {
+      this.audit('refresh', 'failure', { reason: 'no_session_cookie' }); // normal for a signed-out visitor
+      throw new UnauthorizedException();
+    }
     const row = await this.prisma.refreshToken.findUnique({
       where: { tokenHash: hashToken(token) },
       include: { user: true },
     });
-    if (!row || row.revokedAt || row.expiresAt < new Date()) throw new UnauthorizedException();
-
-    if (row.rotatedAt && Date.now() - row.rotatedAt.getTime() > ROTATION_GRACE_MS) {
-      // A rotated token came back long after rotation: assume it was stolen. Kill every session.
-      await this.revokeAll(row.userId);
+    const reason = !row ? 'unknown_token' : row.revokedAt ? 'revoked_token' : row.expiresAt < new Date() ? 'expired_token' : null;
+    if (reason) {
+      this.audit('refresh', 'failure', { reason, userId: row?.userId });
       throw new UnauthorizedException();
     }
-    if (!row.rotatedAt) {
-      await this.prisma.refreshToken.update({ where: { id: row.id }, data: { rotatedAt: new Date() } });
+
+    if (row!.rotatedAt && Date.now() - row!.rotatedAt.getTime() > ROTATION_GRACE_MS) {
+      // A rotated token came back long after rotation: assume it was stolen. Kill every session.
+      await this.revokeAll(row!.userId);
+      this.audit('refresh', 'failure', { reason: 'reuse_detected', userId: row!.userId });
+      this.log.warn({ userId: row!.userId }, 'refresh token reuse detected: all sessions revoked');
+      throw new UnauthorizedException();
     }
-    return this.startSession(row.user, res);
+    if (!row!.rotatedAt) {
+      await this.prisma.refreshToken.update({ where: { id: row!.id }, data: { rotatedAt: new Date() } });
+    }
+    this.audit('refresh', 'success', { userId: row!.userId, ...(row!.rotatedAt && { note: 'within_rotation_grace' }) });
+    return this.startSession(row!.user, res);
   }
 
   async logout(token: string | undefined, res: Response): Promise<void> {
@@ -114,9 +139,11 @@ export class AuthService {
   // ---------- email + password ----------
 
   async register(dto: RegisterRequest, res: Response): Promise<AuthResponse> {
+    this.audit('register', 'failure', this.who(dto.email)); // overwritten on success
     const emailNormalized = this.normalizeOrThrow(dto.email);
     await this.emailPolicy.assertAllowedForSignup(dto.email);
     if (await this.prisma.user.findUnique({ where: { emailNormalized } })) {
+      this.audit('register', 'failure', { ...this.who(dto.email), reason: 'email_taken' });
       throw new ConflictException('Email already registered');
     }
     const user = await createUserWithDefaults(this.prisma, {
@@ -131,6 +158,7 @@ export class AuthService {
         throw err;
       });
     await this.sendVerification(user);
+    this.audit('register', 'success', { ...this.who(dto.email), userId: user.id });
     return this.startSession(user, res);
   }
 
@@ -140,7 +168,12 @@ export class AuthService {
     // Always run one argon2 verify so response time doesn't reveal whether the account exists.
     this.dummyHash ??= argon2.hash('timing-equaliser');
     const ok = await argon2.verify(user?.passwordHash ?? (await this.dummyHash), dto.password);
-    if (!user?.passwordHash || !ok) throw new UnauthorizedException('Invalid email or password');
+    if (!user?.passwordHash || !ok) {
+      const reason = !user ? 'unknown_email' : !user.passwordHash ? 'no_password_google_account' : 'wrong_password';
+      this.audit('login', 'failure', { ...this.who(dto.email), reason, userId: user?.id });
+      throw new UnauthorizedException('Invalid email or password');
+    }
+    this.audit('login', 'success', { ...this.who(dto.email), userId: user.id });
     return this.startSession(user, res);
   }
 
@@ -153,12 +186,14 @@ export class AuthService {
   async verifyEmail(token: string): Promise<void> {
     const row = await this.consumeEmailToken(token, 'verify');
     await this.prisma.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: new Date() } });
+    this.audit('verify_email', 'success', { userId: row.userId });
   }
 
   /** Always succeeds from the caller's view, so it can't be used to discover accounts. */
   async forgotPassword(email: string): Promise<void> {
     const emailNormalized = normalizeEmail(email);
     const user = emailNormalized ? await this.prisma.user.findUnique({ where: { emailNormalized } }) : null;
+    this.audit('forgot_password', 'success', { ...this.who(email), accountFound: !!user, userId: user?.id });
     if (!user) return;
     const token = await this.createEmailToken(user.id, 'reset', RESET_TTL_MS);
     await this.mail.sendQuietly(templates.resetPassword(user.email, user.name, token));
@@ -177,6 +212,7 @@ export class AuthService {
         data: { revokedAt: new Date() },
       }),
     ]);
+    this.audit('reset_password', 'success', { userId: row.userId });
   }
 
   // ---------- helpers ----------
@@ -200,15 +236,25 @@ export class AuthService {
       where: { tokenHash: hashToken(token) },
       include: { user: true },
     });
-    if (!row || row.purpose !== purpose || row.usedAt || row.expiresAt < new Date()) {
+    const reason = !row
+      ? 'unknown_token'
+      : row.purpose !== purpose
+        ? 'wrong_token_type'
+        : row.usedAt
+          ? 'already_used'
+          : row.expiresAt < new Date()
+            ? 'expired'
+            : null;
+    if (reason) {
+      this.audit(purpose === 'verify' ? 'verify_email' : 'reset_password', 'failure', { reason, userId: row?.userId });
       throw new BadRequestException('This link is invalid or has expired');
     }
     // Conditional update makes the token single-use even under concurrent requests.
     const { count } = await this.prisma.emailToken.updateMany({
-      where: { id: row.id, usedAt: null },
+      where: { id: row!.id, usedAt: null },
       data: { usedAt: new Date() },
     });
     if (count === 0) throw new BadRequestException('This link is invalid or has expired');
-    return row;
+    return row!;
   }
 }

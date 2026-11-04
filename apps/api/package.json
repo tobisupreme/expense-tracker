@@ -12,7 +12,8 @@
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "migrate": "prisma migrate dev",
-    "migrate:deploy": "prisma migrate deploy"
+    "migrate:deploy": "prisma migrate deploy",
+    "email-hash": "node dist/cli/email-hash.js"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.11",
