@@ -35,7 +35,9 @@ export function Register() {
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error && !emailError && <Alert>{error.message}</Alert>}
         <Field label="Name" autoComplete="name" required value={form.name} onChange={set('name')} error={fields.name} />
-        <Field label="Email" type="email" autoComplete="email" required value={form.email} onChange={set('email')} error={emailError} />
+        <Field label="Email" type="email" autoComplete="email" required value={form.email} onChange={set('email')} error={emailError}
+ />
+        {fields.email && error?.requestId && <p className="-mt-3 text-xs text-stone-500">Ref: {error.requestId.slice(0, 8)}</p>}
         <Field label="Password" type="password" autoComplete="new-password" required minLength={10} value={form.password} onChange={set('password')} error={fields.password} hint="At least 10 characters" />
         <Turnstile key={attempt} action="register" onToken={setToken} />
         <Button type="submit" className="w-full" disabled={pending || !token}>

@@ -14,10 +14,15 @@ export class ApiError extends Error {
     message: string,
     /** Field-level messages from the API's Zod validation: { email: "Invalid email address" } */
     public fields: Record<string, string> = {},
+    /** The API's request id; support finds the exact log line with it. */
+    public requestId?: string,
   ) {
     super(message);
   }
 }
+
+/** "Something went wrong (Ref: 6ae3aee5)": short enough to read out, unique enough to grep for. */
+const withRef = (message: string, requestId?: string) => (requestId ? `${message} (Ref: ${requestId.slice(0, 8)})` : message);
 
 let refreshing: Promise<AuthResponse | null> | null = null;
 
@@ -58,13 +63,14 @@ export async function api<T = unknown>(path: string, opts: Options = {}, retried
 }
 
 async function toError(res: Response): Promise<ApiError> {
-  const body = (await res.json().catch(() => ({}))) as { message?: unknown };
+  const body = (await res.json().catch(() => ({}))) as { message?: unknown; requestId?: string };
+  const requestId = body.requestId ?? res.headers.get('x-request-id') ?? undefined;
   if (Array.isArray(body.message)) {
     const fields = Object.fromEntries(
       (body.message as { path: string; message: string }[]).map((i) => [i.path, i.message]),
     );
-    return new ApiError(res.status, 'Please fix the highlighted fields', fields);
+    return new ApiError(res.status, withRef('Please fix the highlighted fields', requestId), fields, requestId);
   }
   const fallback = res.status === 429 ? 'Too many attempts. Wait a minute and try again.' : 'Something went wrong';
-  return new ApiError(res.status, typeof body.message === 'string' ? body.message : fallback);
+  return new ApiError(res.status, withRef(typeof body.message === 'string' ? body.message : fallback, requestId), {}, requestId);
 }
