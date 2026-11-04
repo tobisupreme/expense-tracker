@@ -1,0 +1,7 @@
+**/node_modules
+**/dist
+**/.env
+**/.astro
+apps/api/src/generated
+.git
+RecurringExpenses*.csv
