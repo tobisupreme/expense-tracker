@@ -72,6 +72,16 @@ pnpm -r typecheck && pnpm -r test && pnpm -r build
   2. Set the redirect URI to `http://localhost:3000/v1/auth/google/callback`.
   3. Fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
+## Testing on other devices
+The web dev server listens on the LAN and proxies `/v1` to the API, so a phone only needs to reach port 5173. Use your machine's mDNS name (`hostname` + `.local`) rather than an IP; it works from the laptop too.
+- In the `.env` files, replace `localhost` with `<hostname>.local` in `WEB_ORIGIN`, `API_URL`, `SITE_URL` (api), `VITE_SITE_URL` (web), and `PUBLIC_APP_URL` (site).
+- Set `API_URL` to the web origin (`http://<hostname>.local:5173`), so calendar-feed URLs go through the proxy too.
+- Restart the dev servers, then open `http://<hostname>.local:5173` on the device.
+- Email links point at `WEB_ORIGIN`. Mailpit stays on 127.0.0.1, so open them from http://localhost:8025 on the laptop.
+- **Google sign-in:** Google only accepts `localhost` or an HTTPS public domain as a redirect URI, so `.local` won't work. Pick one:
+  - **Tailscale (any device, also off the LAN):** run `tailscale serve 5173`. Use the `https://<machine>.<tailnet>.ts.net` URL it prints in place of `http://<hostname>.local:5173` in the `.env` files. Add `https://<machine>.<tailnet>.ts.net/v1/auth/google/callback` as a redirect URI.
+  - **Android over USB:** run `adb reverse tcp:5173 tcp:5173`. The phone's `localhost:5173` now reaches the laptop. Use `http://localhost:5173` for `WEB_ORIGIN`/`API_URL`, and add `http://localhost:5173/v1/auth/google/callback` as a redirect URI.
+
 ## Reminders in local dev
 The daily digest goes out at 08:00 in each user's timezone.
 - **To get one now:** in the dev build, open **Settings → Send me today's digest now**. The email lands in Mailpit at http://localhost:8025.
