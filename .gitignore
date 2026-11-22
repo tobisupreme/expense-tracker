@@ -9,3 +9,8 @@ coverage/
 .astro/
 apps/api/src/generated/
 /RecurringExpenses*.csv
+
+# Locally installed agent skills (npx modern-web-guidance install)
+.agents/
+.claude/skills/
+skills-lock.json
