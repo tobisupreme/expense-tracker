@@ -1,3 +1,4 @@
+import { colorScheme } from '../colorScheme';
 import { useEffect, useRef } from 'react';
 
 declare global {
@@ -39,7 +40,7 @@ export function Turnstile({ action, onToken }: { action: string; onToken: (token
         id = window.turnstile.render(ref.current, {
           sitekey: SITE_KEY,
           action,
-          theme: 'auto', // follow prefers-color-scheme like the rest of the app
+          theme: colorScheme() === 'system' ? 'auto' : colorScheme(), // match the app's light/dark choice
           callback: (t: string) => {
             gotToken = true;
             cb.current(t);

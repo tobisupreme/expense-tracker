@@ -1,65 +1,50 @@
 /* Design tokens shared by the marketing site and the web app (source: design/current-state.pen in Pencil).
-   Light values in @theme; dark values apply when the visitor's system is in dark mode. */
+   Colours are light-dark(light, dark) pairs that follow the page's color-scheme:
+   the system setting by default, or the visitor's choice (see the color-scheme meta tag below).
+   Lightning CSS (via Tailwind) compiles light-dark() to a fallback for browsers without it. */
 @theme {
   --font-display: 'Bricolage Grotesque Variable', ui-sans-serif, system-ui, sans-serif;
   --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
 
-  --color-ink: #000000;
-  --color-text: #52525b;
-  --color-muted: #71717a;
-  --color-line: #e4e4e7;
-  --color-canvas: #f4f4f5;
-  --color-surface: #ffffff;
-  --color-raised: #ffffff;
-  --color-blue: #3649c8;
-  --color-blue-soft: #eceefa;
-  --color-blue-text: #3649c8;
+  --color-ink: light-dark(#000000, #fafafa);
+  --color-text: light-dark(#52525b, #b4b4bc);
+  --color-muted: light-dark(#71717a, #8e8e98);
+  --color-line: light-dark(#e4e4e7, #2a2a30);
+  --color-canvas: light-dark(#f4f4f5, #1a1a1f);
+  --color-surface: light-dark(#ffffff, #0e0e11);
+  --color-raised: light-dark(#ffffff, #1f1f25);
+  --color-blue: light-dark(#3649c8, #5466e8);
+  --color-blue-soft: light-dark(#eceefa, #1d2250);
+  --color-blue-text: light-dark(#3649c8, #9aa6ff);
   --color-on-blue: #ffffff;
-  --color-on-blue-muted: #ffffffa6;
+  --color-on-blue-muted: light-dark(#ffffffa6, #ffffffb3);
   --color-on-blue-line: #ffffff59;
-  --color-on-blue-panel: #ffffff;
+  --color-on-blue-panel: light-dark(#ffffff, #1c1f3f);
   --color-sun: #ffd43b;
   --color-on-sun: #000000;
-  --color-danger: #e5484d;
-  --color-danger-soft: #ffecec;
-  --color-danger-text: #c62a2f;
-  --color-mint: #12b76a;
-  --color-mint-soft: #e3f8ee;
-  --color-mint-text: #0a7a47;
-  --color-inverse: #000000;
-  --color-on-inverse: #ffffff;
-  --color-spotlight: #000000;
-  --color-spotlight-line: #000000;
-  --color-on-spotlight: #ffffff;
-  --color-on-spotlight-muted: #ffffffb3;
+  --color-danger: light-dark(#e5484d, #f2555a);
+  --color-danger-soft: light-dark(#ffecec, #3b1618);
+  --color-danger-text: light-dark(#c62a2f, #ff9592);
+  --color-mint: light-dark(#12b76a, #3dd68c);
+  --color-mint-soft: light-dark(#e3f8ee, #0f2e20);
+  --color-mint-text: light-dark(#0a7a47, #5be3a3);
+  --color-inverse: light-dark(#000000, #fafafa);
+  --color-on-inverse: light-dark(#ffffff, #000000);
+  --color-spotlight: light-dark(#000000, #1a1b24);
+  --color-spotlight-line: light-dark(#000000, #30324a);
+  --color-on-spotlight: light-dark(#ffffff, #fafafa);
+  --color-on-spotlight-muted: light-dark(#ffffffb3, #b4b4bc);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+/* <meta name="color-scheme"> holds "light dark" (follow the system), "light" or "dark".
+   A tiny script sets it from localStorage before first paint; without JS the page follows the system. */
+:root {
+  color-scheme: light dark;
+
+  &:has(> head > meta[name='color-scheme'][content='dark']) {
     color-scheme: dark;
-    --color-ink: #fafafa;
-    --color-text: #b4b4bc;
-    --color-muted: #8e8e98;
-    --color-line: #2a2a30;
-    --color-canvas: #1a1a1f;
-    --color-surface: #0e0e11;
-    --color-raised: #1f1f25;
-    --color-blue: #5466e8;
-    --color-blue-soft: #1d2250;
-    --color-blue-text: #9aa6ff;
-    --color-on-blue-muted: #ffffffb3;
-    --color-on-blue-panel: #1c1f3f;
-    --color-danger: #f2555a;
-    --color-danger-soft: #3b1618;
-    --color-danger-text: #ff9592;
-    --color-mint: #3dd68c;
-    --color-mint-soft: #0f2e20;
-    --color-mint-text: #5be3a3;
-    --color-inverse: #fafafa;
-    --color-on-inverse: #000000;
-    --color-spotlight: #1a1b24;
-    --color-spotlight-line: #30324a;
-    --color-on-spotlight: #fafafa;
-    --color-on-spotlight-muted: #b4b4bc;
+  }
+  &:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
   }
 }

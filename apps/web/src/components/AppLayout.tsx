@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth';
+import { ColorSchemeSwitcher } from './ColorSchemeSwitcher';
 import { Icon, type IconName } from './Icon';
 import { buttonClass } from './ui';
 import { VerifyBanner } from './VerifyBanner';
@@ -68,6 +69,9 @@ export function AppLayout() {
             {secondary.map((l) => (
               <MenuLink key={l.to} to={l.to} icon={l.icon}>{l.label}</MenuLink>
             ))}
+            <div className="my-1 border-y border-line">
+              <ColorSchemeSwitcher />
+            </div>
             <MenuButton icon="log-out" onClick={signOut}>Sign out</MenuButton>
           </Menu>
         </nav>
@@ -161,7 +165,7 @@ function Menu({ trigger, label, align, children }: { trigger: ReactNode; label: 
         {trigger}
       </summary>
       <div
-        className={`absolute z-30 flex w-60 flex-col rounded-2xl border border-line bg-raised p-1.5 ${align === 'right' ? 'top-full right-0 mt-2' : 'right-0 bottom-full mb-3'}`}
+        className={`absolute z-30 flex w-72 flex-col rounded-2xl border border-line bg-raised p-1.5 ${align === 'right' ? 'top-full right-0 mt-2' : 'right-0 bottom-full mb-3'}`}
       >
         {children}
       </div>

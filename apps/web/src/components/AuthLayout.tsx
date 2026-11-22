@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { ColorSchemeSwitcher } from './ColorSchemeSwitcher';
 
 const HEADLINE = 'Know what’s due before it’s overdue.';
 
@@ -20,6 +21,9 @@ export function AuthLayout({ title, sub, children, footer }: { title: string; su
           {sub && <p className="mt-2 text-base text-text">{sub}</p>}
           <div className="mt-7">{children}</div>
           {footer && <div className="mt-6 text-[15px] text-text">{footer}</div>}
+        </div>
+        <div className="mx-auto mt-10 w-full max-w-[300px] [&_fieldset]:px-0">
+          <ColorSchemeSwitcher />
         </div>
       </main>
 

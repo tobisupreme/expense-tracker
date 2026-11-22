@@ -1,4 +1,5 @@
 ---
+import ColorSchemeSwitcher from '../components/ColorSchemeSwitcher.astro';
 import '../styles/global.css';
 
 interface Props {
@@ -23,6 +24,8 @@ const nav = [
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <!-- Apply a saved light/dark choice before first paint; without it (or without JS) the site follows the system. -->
+    <script is:inline>try{var s=localStorage.getItem('color-scheme');if(s==='light'||s==='dark')document.querySelector('meta[name="color-scheme"]').content=s}catch(e){}</script>
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
@@ -67,6 +70,7 @@ const nav = [
     <footer class="border-t border-line">
       <div class="mx-auto flex w-full max-w-[1440px] flex-col-reverse gap-3 px-5 py-7 text-sm text-muted sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-16">
         <span>© {new Date().getFullYear()} Expense Tracker</span>
+        <ColorSchemeSwitcher />
         <div class="flex gap-6">
           <a href="/features" class="hover:text-ink">Features</a>
           <a href="/faq" class="hover:text-ink">FAQ</a>

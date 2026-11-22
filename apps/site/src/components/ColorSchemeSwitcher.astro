@@ -1,0 +1,53 @@
+---
+// Light / Dark / System. A radio group, so it's keyboard friendly; the script stores the choice and updates the
+// color-scheme meta tag that the CSS keys off (packages/shared/theme.css). Without JS the site follows the system.
+const options = [
+  { value: 'system', label: 'System', icon: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>' },
+  { value: 'light', label: 'Light', icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>' },
+  { value: 'dark', label: 'Dark', icon: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>' },
+];
+---
+<fieldset class="color-scheme-switcher min-w-0">
+  <legend class="sr-only">Appearance</legend>
+  <div class="flex gap-1 rounded-full bg-canvas p-1">
+    {options.map((o) => (
+      <label data-option={o.value} class="flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-text has-checked:bg-raised has-checked:font-semibold has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-blue">
+        <input type="radio" name="color-scheme" value={o.value} class="sr-only" />
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={o.icon} />
+        {o.label}
+      </label>
+    ))}
+  </div>
+</fieldset>
+
+<script>
+  const KEY = 'color-scheme';
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')!;
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const current = () => (meta.content === 'light' || meta.content === 'dark' ? meta.content : 'system');
+
+  function sync() {
+    for (const input of document.querySelectorAll<HTMLInputElement>('.color-scheme-switcher input')) input.checked = input.value === current();
+    for (const label of document.querySelectorAll<HTMLElement>('.color-scheme-switcher [data-option="system"]'))
+      label.title = `System (currently ${dark.matches ? 'dark' : 'light'})`;
+  }
+  function apply(value: string) {
+    meta.content = value === 'light' || value === 'dark' ? value : 'light dark';
+    sync();
+  }
+
+  document.addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    if (!input.closest('.color-scheme-switcher')) return;
+    try {
+      if (input.value === 'system') localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, input.value);
+    } catch {
+      // Storage blocked: still switch for this page view.
+    }
+    apply(input.value);
+  });
+  window.addEventListener('storage', (e) => e.key === KEY && apply(e.newValue ?? 'system')); // other tabs
+  dark.addEventListener('change', sync);
+  sync();
+</script>
