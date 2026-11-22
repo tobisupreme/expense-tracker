@@ -1,0 +1,65 @@
+---
+// The product's "bill run": the next ten days, with overdue bills pulled to the front.
+// Static example data, shown as an illustration of the dashboard.
+const overdue = [
+  { name: 'Water', amount: '₦8,500', late: '38 days late' },
+  { name: 'Estate service charge', amount: '₦60,000', late: '3 days late' },
+  { name: 'Electricity & gas', amount: '₦45,000', late: '2 days late' },
+];
+const days: { weekday: string; day: number; bill?: [string, string] }[] = [
+  { weekday: 'Today', day: 22, bill: ['Window cleaner', '₦10,000'] },
+  { weekday: 'Mon', day: 23 },
+  { weekday: 'Tue', day: 24 },
+  { weekday: 'Wed', day: 25, bill: ['Gym', '₦25,000'] },
+  { weekday: 'Thu', day: 26 },
+  { weekday: 'Fri', day: 27 },
+  { weekday: 'Sat', day: 28, bill: ['Phone plan', '₦7,500'] },
+  { weekday: 'Sun', day: 29 },
+  { weekday: 'Mon', day: 30 },
+  { weekday: 'Tue, Dec', day: 1, bill: ['Rent', '₦450,000'] },
+];
+const { caption } = Astro.props as { caption?: string };
+---
+<figure>
+  <div class="flex flex-col gap-4 rounded-[28px] bg-blue p-4 lg:flex-row lg:gap-6 lg:p-6">
+    <!-- Overdue: a compact strip on small screens, a column of bills on large ones. -->
+    <div class="flex items-center justify-between rounded-2xl bg-on-blue-panel px-4 py-3 lg:hidden">
+      <div>
+        <p class="font-semibold text-ink">3 overdue</p>
+        <p class="text-sm text-muted">Water, Service charge, Electricity</p>
+      </div>
+      <p class="font-display text-2xl font-extrabold text-danger-text">₦113,500</p>
+    </div>
+    <div class="hidden w-58 shrink-0 flex-col gap-2 rounded-[18px] bg-on-blue-panel p-4 lg:flex">
+      <div class="flex justify-between pb-1.5 font-semibold">
+        <span class="text-ink">Overdue</span><span class="text-danger-text">₦113,500</span>
+      </div>
+      {overdue.map((b) => (
+        <div class="rounded-[10px] bg-danger-soft px-2.5 py-2 text-[13px] leading-tight">
+          <p class="font-semibold text-danger-text">{b.name}</p>
+          <p class="text-danger-text">{b.amount}</p>
+          <p class="text-xs font-medium text-muted">{b.late}</p>
+        </div>
+      ))}
+    </div>
+
+    <!-- Next ten days: scrolls sideways on small screens. -->
+    <ol class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:grid lg:flex-1 lg:grid-cols-10 lg:overflow-visible" aria-label="Next ten days">
+      {days.map((d, i) => (
+        <li class:list={['flex w-20 shrink-0 flex-col gap-2 lg:w-auto', d.day === 1 && 'border-l-2 border-on-blue-line pl-2']}>
+          <div class:list={['rounded-xl px-2 py-1.5', i === 0 && 'bg-sun']}>
+            <p class:list={['text-xs font-semibold', i === 0 ? 'text-on-sun' : 'text-on-blue-muted']}>{d.weekday}</p>
+            <p class:list={['font-display text-2xl font-extrabold', i === 0 ? 'text-on-sun' : 'text-on-blue']}>{d.day}</p>
+          </div>
+          {d.bill && (
+            <div class="rounded-[10px] bg-on-blue-panel px-2 py-2 text-[13px] leading-tight">
+              <p class="font-semibold text-ink">{d.bill[0]}</p>
+              <p class="text-text">{d.bill[1]}</p>
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
+  </div>
+  {caption && <figcaption class="mt-3.5 text-[15px] text-muted">{caption}</figcaption>}
+</figure>

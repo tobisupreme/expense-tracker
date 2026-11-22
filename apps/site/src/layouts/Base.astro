@@ -22,6 +22,7 @@ const nav = [
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
@@ -42,23 +43,36 @@ const nav = [
     {jsonLd.map((d) => <script type="application/ld+json" set:html={JSON.stringify(d)} />)}
   </head>
   <body class="flex min-h-screen flex-col">
-    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:m-2 focus:rounded focus:bg-white focus:p-2">Skip to content</a>
-    <header class="border-b border-stone-200 bg-white">
-      <nav class="mx-auto flex max-w-5xl items-center gap-2 px-4 py-3" aria-label="Main">
-        <a href="/" class="mr-auto whitespace-nowrap font-semibold text-brand-900">Expense Tracker</a>
-        {nav.map((l) => <a href={l.href} class="hidden rounded-md px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-100 sm:inline">{l.label}</a>)}
-        <a href={`${appUrl}/login`} class="whitespace-nowrap rounded-md px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-100">Sign in</a>
-        <a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=nav`} class="whitespace-nowrap rounded-md bg-brand-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-brand-900">Get started</a>
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:m-2 focus:rounded-full focus:bg-raised focus:px-4 focus:py-2">Skip to content</a>
+    <header>
+      <nav class="mx-auto flex w-full max-w-[1440px] items-center gap-6 px-5 py-4 sm:px-8 lg:px-16 lg:py-5" aria-label="Main">
+        <a href="/" class="mr-auto font-display text-xl font-extrabold tracking-tight whitespace-nowrap lg:text-[22px]">Expense Tracker</a>
+        {nav.map((l) => (
+          <a href={l.href} aria-current={path === l.href ? 'page' : undefined} class="hidden font-medium hover:text-blue-text aria-[current=page]:text-blue-text sm:inline">{l.label}</a>
+        ))}
+        <a href={`${appUrl}/login`} class="font-medium hover:text-blue-text">Sign in</a>
+        <a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=nav`} class="btn-primary hidden px-[18px] py-2.5 text-[15px] sm:inline-flex">Get started</a>
+        <details class="relative sm:hidden">
+          <summary class="-m-2 list-none p-2 [&::-webkit-details-marker]:hidden" aria-label="Menu">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          </summary>
+          <div class="absolute right-0 z-10 mt-3 flex w-56 flex-col gap-1 rounded-2xl border border-line bg-raised p-2">
+            {nav.map((l) => <a href={l.href} class="rounded-xl px-3 py-2.5 font-medium hover:bg-canvas">{l.label}</a>)}
+            <a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=nav`} class="btn-primary mt-1 py-2.5">Get started</a>
+          </div>
+        </details>
       </nav>
     </header>
     <main id="main" class="flex-1"><slot /></main>
-    <footer class="border-t border-stone-200 bg-white">
-      <div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-6 text-sm text-stone-600">
+    <footer class="border-t border-line">
+      <div class="mx-auto flex w-full max-w-[1440px] flex-col-reverse gap-3 px-5 py-7 text-sm text-muted sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-16">
         <span>© {new Date().getFullYear()} Expense Tracker</span>
-        <a href="/features" class="hover:underline">Features</a>
-        <a href="/faq" class="hover:underline">FAQ</a>
-        <a href="/privacy" class="hover:underline">Privacy</a>
-        <a href="/terms" class="hover:underline">Terms</a>
+        <div class="flex gap-6">
+          <a href="/features" class="hover:text-ink">Features</a>
+          <a href="/faq" class="hover:text-ink">FAQ</a>
+          <a href="/privacy" class="hover:text-ink">Privacy</a>
+          <a href="/terms" class="hover:text-ink">Terms</a>
+        </div>
       </div>
     </footer>
   </body>

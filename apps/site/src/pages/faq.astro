@@ -1,5 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
+const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173';
 const faqs = [
   ['Is my data private?', 'Yes. Your expenses are visible only to you. We never sell data, and you can export or permanently delete your account at any time from Settings.'],
   ['Which currencies are supported?', 'Any ISO currency, per expense. Totals are shown per currency side by side. We don’t convert between currencies, so the numbers stay exactly what you pay.'],
@@ -18,15 +19,24 @@ const faqs = [
     mainEntity: faqs.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
   }]}
 >
-  <div class="mx-auto max-w-3xl px-4 py-16">
-    <h1 class="text-4xl font-bold tracking-tight">Frequently asked questions</h1>
-    <dl class="mt-10 space-y-8">
+  <div class="mx-auto grid w-full max-w-[1440px] gap-8 px-5 pt-8 pb-16 sm:px-8 sm:pt-14 lg:grid-cols-[420px_1fr] lg:gap-20 lg:px-16 lg:pt-18 lg:pb-24">
+    <h1 class="display text-5xl lg:sticky lg:top-8 lg:self-start lg:text-[72px]">Frequently asked questions</h1>
+    <dl>
       {faqs.map(([q, a]) => (
-        <div>
-          <dt class="text-lg font-semibold">{q}</dt>
-          <dd class="mt-2 text-stone-700">{a}</dd>
+        <div class="border-t border-line py-6 lg:py-7">
+          <dt class="font-display text-xl font-extrabold tracking-tight lg:text-2xl">{q}</dt>
+          <dd class="mt-2 max-w-[68ch] text-base leading-relaxed text-text lg:text-[17px]">{a}</dd>
         </div>
       ))}
     </dl>
   </div>
+  <section class="mx-auto w-full max-w-[1440px] px-3 pb-6 sm:px-8 lg:px-16 lg:pb-16">
+    <div class="flex flex-col gap-4 rounded-[28px] bg-blue px-6 py-10 sm:rounded-[32px] lg:flex-row lg:items-center lg:justify-between lg:gap-10 lg:px-16 lg:py-16">
+      <div>
+        <h2 class="display text-[34px] text-on-blue sm:text-[44px]">Try it with your real bills</h2>
+        <p class="mt-3 text-base text-on-blue-muted sm:text-lg">Add a few by hand or import your spreadsheet, then let the daily digest keep watch.</p>
+      </div>
+      <a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=faq`} class="btn mt-2 bg-inverse text-[17px] text-on-inverse hover:opacity-90 lg:mt-0">Start tracking free</a>
+    </div>
+  </section>
 </Base>

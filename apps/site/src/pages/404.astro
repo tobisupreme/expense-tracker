@@ -2,9 +2,17 @@
 import Base from '../layouts/Base.astro';
 ---
 <Base title="Page not found · Expense Tracker" description="This page doesn’t exist.">
-  <div class="mx-auto max-w-xl px-4 py-24 text-center">
-    <h1 class="text-4xl font-bold">Page not found</h1>
-    <p class="mt-3 text-stone-600">The page you’re looking for doesn’t exist or has moved.</p>
-    <a href="/" class="mt-6 inline-block rounded-md bg-brand-700 px-5 py-3 font-medium text-white hover:bg-brand-900">Go home</a>
+  <div class="mx-auto w-full max-w-[1440px] px-3 py-6 sm:px-8 lg:px-16 lg:py-8">
+    <div class="relative overflow-hidden rounded-[28px] bg-blue px-6 pt-40 pb-10 sm:rounded-[32px] sm:px-12 sm:pt-56 lg:px-16 lg:pt-72 lg:pb-16">
+      <p class="display pointer-events-none absolute -top-6 right-4 text-[160px] text-on-blue-line select-none sm:text-[220px] lg:top-auto lg:right-12 lg:bottom-4 lg:text-[280px]" aria-hidden="true">404</p>
+      <div class="relative">
+        <h1 class="display text-5xl text-on-blue sm:text-7xl lg:text-[88px]">Page not found</h1>
+        <p class="mt-4 text-lg text-on-blue-muted sm:text-xl">The page you’re looking for doesn’t exist or has moved.</p>
+        <div class="mt-8 flex flex-wrap gap-3">
+          <a href="/" class="btn bg-on-blue-panel text-ink hover:opacity-90">Go home</a>
+          <a href="/features" class="btn border border-on-blue-line text-on-blue hover:bg-on-blue-line">See features</a>
+        </div>
+      </div>
+    </div>
   </div>
 </Base>

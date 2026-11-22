@@ -2,22 +2,34 @@
 import Base from '../layouts/Base.astro';
 ---
 <Base title="Privacy policy · Expense Tracker" description="What Expense Tracker collects, why, how long it is kept, and how to export or delete your data.">
-  <article class="prose-legal mx-auto max-w-3xl px-4 py-16">
-    <h1 class="text-4xl font-bold tracking-tight">Privacy policy</h1>
-    <p class="mt-3 text-sm text-stone-500">Draft: have this reviewed before launch.</p>
-    <h2>What we collect</h2>
+  <div class="mx-auto grid w-full max-w-[1440px] gap-10 px-5 pt-8 pb-20 sm:px-8 sm:pt-14 lg:grid-cols-[220px_1fr] lg:gap-20 lg:px-16 lg:pt-18">
+    <nav aria-label="On this page" class="hidden lg:sticky lg:top-8 lg:block lg:self-start">
+      <p class="mb-2 text-sm font-semibold">On this page</p>
+      <ul class="border-l border-line pl-4">
+        <li><a href="#what-we-collect" class="block py-1 text-[15px] text-text hover:text-ink">What we collect</a></li>
+        <li><a href="#what-we-use-it-for" class="block py-1 text-[15px] text-text hover:text-ink">What we use it for</a></li>
+        <li><a href="#service-providers" class="block py-1 text-[15px] text-text hover:text-ink">Service providers</a></li>
+        <li><a href="#your-choices" class="block py-1 text-[15px] text-text hover:text-ink">Your choices</a></li>
+        <li><a href="#contact" class="block py-1 text-[15px] text-text hover:text-ink">Contact</a></li>
+      </ul>
+    </nav>
+  <article class="prose-legal max-w-[720px]">
+    <h1 class="display text-[44px] sm:text-[56px]">Privacy policy</h1>
+    <span class="mt-4 inline-block rounded-full bg-canvas px-3 py-1 text-sm text-muted">Draft: have this reviewed before launch.</span>
+    <h2 id="what-we-collect">What we collect</h2>
     <ul>
       <li>Account details: your name, email address, timezone, and a hashed password (or your Google account ID if you sign in with Google).</li>
       <li>The expenses, payments, categories and notes you enter or import.</li>
       <li>Basic usage: the days you sign in, used only for aggregate product metrics.</li>
     </ul>
-    <h2>What we use it for</h2>
+    <h2 id="what-we-use-it-for">What we use it for</h2>
     <p>To run the service: showing your dashboard, sending the reminder emails you opt into, and serving your private calendar feed. We don’t sell your data or use it for advertising.</p>
-    <h2>Service providers</h2>
+    <h2 id="service-providers">Service providers</h2>
     <p>We use an email delivery provider to send emails, Cloudflare Turnstile to protect sign-up and sign-in from bots, and Google if you choose to sign in with Google.</p>
-    <h2>Your choices</h2>
+    <h2 id="your-choices">Your choices</h2>
     <p>You can export your data as CSV, turn off reminder emails, disable your calendar feed, or permanently delete your account and all its data from Settings at any time.</p>
-    <h2>Contact</h2>
+    <h2 id="contact">Contact</h2>
     <p>Questions? Email the address listed on this site.</p>
   </article>
+  </div>
 </Base>

@@ -1,19 +1,99 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/instrument-sans';
 
-/* ponytail: the four brand tokens are copied from apps/web/src/index.css; share a preset if they drift. */
+/* Design tokens from design/current-state.pen (Pencil). Light values here, dark values below.
+   ponytail: the web app will need the same tokens when it's redesigned; share a file then. */
 @theme {
-  --color-brand-50: oklch(0.97 0.02 175);
-  --color-brand-600: oklch(0.52 0.1 175);
-  --color-brand-700: oklch(0.45 0.09 175);
-  --color-brand-900: oklch(0.3 0.06 175);
+  --font-display: 'Bricolage Grotesque Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-ink: #000000;
+  --color-text: #52525b;
+  --color-muted: #71717a;
+  --color-line: #e4e4e7;
+  --color-canvas: #f4f4f5;
+  --color-surface: #ffffff;
+  --color-raised: #ffffff;
+  --color-blue: #3649c8;
+  --color-blue-soft: #eceefa;
+  --color-blue-text: #3649c8;
+  --color-on-blue: #ffffff;
+  --color-on-blue-muted: #ffffffa6;
+  --color-on-blue-line: #ffffff59;
+  --color-on-blue-panel: #ffffff;
+  --color-sun: #ffd43b;
+  --color-on-sun: #000000;
+  --color-danger: #e5484d;
+  --color-danger-soft: #ffecec;
+  --color-danger-text: #c62a2f;
+  --color-mint: #12b76a;
+  --color-mint-soft: #e3f8ee;
+  --color-mint-text: #0a7a47;
+  --color-inverse: #000000;
+  --color-on-inverse: #ffffff;
+  --color-spotlight: #000000;
+  --color-spotlight-line: #000000;
+  --color-on-spotlight: #ffffff;
+  --color-on-spotlight-muted: #ffffffb3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-ink: #fafafa;
+    --color-text: #b4b4bc;
+    --color-muted: #8e8e98;
+    --color-line: #2a2a30;
+    --color-canvas: #1a1a1f;
+    --color-surface: #0e0e11;
+    --color-raised: #1f1f25;
+    --color-blue: #5466e8;
+    --color-blue-soft: #1d2250;
+    --color-blue-text: #9aa6ff;
+    --color-on-blue-muted: #ffffffb3;
+    --color-on-blue-panel: #1c1f3f;
+    --color-danger: #f2555a;
+    --color-danger-soft: #3b1618;
+    --color-danger-text: #ff9592;
+    --color-mint: #3dd68c;
+    --color-mint-soft: #0f2e20;
+    --color-mint-text: #5be3a3;
+    --color-inverse: #fafafa;
+    --color-on-inverse: #000000;
+    --color-spotlight: #1a1b24;
+    --color-spotlight-line: #30324a;
+    --color-on-spotlight: #fafafa;
+    --color-on-spotlight-muted: #b4b4bc;
+  }
 }
 
 body {
-  @apply bg-stone-50 text-stone-900 antialiased;
+  @apply bg-surface font-sans text-ink antialiased;
 }
 :focus-visible {
-  @apply outline-2 outline-offset-2 outline-brand-600;
+  @apply outline-2 outline-offset-2 outline-blue;
 }
-.prose-legal h2 { @apply mt-8 mb-2 text-xl font-semibold; }
-.prose-legal p, .prose-legal li { @apply mb-3 leading-relaxed text-stone-700; }
-.prose-legal ul { @apply list-disc pl-6; }
+
+/* Base pill shape; usable as a utility (`btn`) and inside the button classes below. */
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3.5 font-semibold whitespace-nowrap transition;
+}
+
+@layer components {
+  /* Display type: tight, heavy headlines. */
+  .display {
+    @apply font-display font-extrabold tracking-tight;
+    line-height: 0.98;
+  }
+
+  /* Pill buttons shared by every page. */
+  .btn-primary { @apply btn bg-blue text-on-blue hover:brightness-110; }
+  .btn-secondary { @apply btn border border-line text-ink hover:bg-canvas; }
+
+  /* Long-form legal text. */
+  .prose-legal h2 { @apply mt-12 mb-3 scroll-mt-24 font-display text-2xl font-extrabold tracking-tight; }
+  .prose-legal p,
+  .prose-legal li { @apply mb-3 text-lg leading-relaxed text-text; }
+  .prose-legal ul { @apply list-disc pl-6 marker:text-muted; }
+}
