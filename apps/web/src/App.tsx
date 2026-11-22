@@ -21,7 +21,7 @@ const CalendarPage = lazy(() => import('./pages/Calendar').then((m) => ({ defaul
 
 function RequireAuth() {
   const { user, loading } = useAuth();
-  if (loading) return <p className="p-8 text-center text-stone-500">Loading…</p>;
+  if (loading) return <p className="p-8 text-center text-muted">Loading…</p>;
   return user ? <Outlet /> : <Navigate to="/login" replace />;
 }
 
@@ -46,7 +46,7 @@ export function App() {
         <Route element={<RequireAuth />}>
           <Route element={<AppLayout />}>
             <Route path="/" element={<Dashboard />} />
-            <Route path="/calendar" element={<Suspense fallback={<p className="text-stone-500">Loading calendar…</p>}><CalendarPage /></Suspense>} />
+            <Route path="/calendar" element={<Suspense fallback={<p className="text-muted">Loading calendar…</p>}><CalendarPage /></Suspense>} />
             <Route path="/expenses" element={<Expenses />} />
             <Route path="/expenses/new" element={<ExpenseFormPage />} />
             <Route path="/expenses/:id" element={<ExpenseDetail />} />

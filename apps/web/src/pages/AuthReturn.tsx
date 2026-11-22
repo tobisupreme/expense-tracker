@@ -3,7 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { AuthLayout } from '../components/AuthLayout';
-import { Alert } from '../components/ui';
+import { Alert, buttonClass } from '../components/ui';
+import { SUBMIT } from './Login';
 
 /** Landing route after Google OAuth: the API already set the refresh cookie. */
 export function AuthCallback() {
@@ -12,7 +13,11 @@ export function AuthCallback() {
   useEffect(() => {
     restore().then((u) => navigate(u ? '/' : '/login?error=Sign-in%20failed', { replace: true }));
   }, [restore, navigate]);
-  return <p className="p-8 text-center text-stone-600">Signing you in…</p>;
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-surface p-8">
+      <p role="status" className="display text-2xl text-ink">Signing you in…</p>
+    </div>
+  );
 }
 
 export function VerifyEmail() {
@@ -35,13 +40,42 @@ export function VerifyEmail() {
 
   return (
     <AuthLayout title="Verify email">
-      {state === 'pending' && <p className="text-stone-600">Checking your link…</p>}
+      {state === 'pending' && <p role="status" className="text-text">Checking your link…</p>}
       {state === 'ok' && (
-        <Alert tone="success">
-          Email verified. You'll now get reminder emails. <Link className="underline" to="/">Go to dashboard</Link>
-        </Alert>
+        <div className="space-y-7">
+          <Alert tone="success">
+            <p className="font-semibold">Email verified</p>
+            <p className="mt-1 text-text">You'll now get reminder emails.</p>
+          </Alert>
+          <Link className={buttonClass('primary', SUBMIT)} to="/">Go to dashboard</Link>
+        </div>
       )}
-      {state === 'error' && <Alert>This link is invalid or has expired. Sign in and use "Resend" to get a new one.</Alert>}
+      {state === 'error' && (
+        <div className="space-y-7">
+          <Alert>
+            <div className="flex gap-3">
+              <AlertCircle />
+              <div>
+                <p className="font-semibold">This link is invalid or has expired</p>
+                <p className="mt-1 text-text">Sign in and use Resend on the verification banner to get a new one.</p>
+              </div>
+            </div>
+          </Alert>
+          {/* Already signed in: the banner with Resend is on the dashboard. */}
+          <Link className={buttonClass('primary', SUBMIT)} to={user ? '/' : '/login'}>{user ? 'Go to dashboard' : 'Sign in'}</Link>
+        </div>
+      )}
     </AuthLayout>
+  );
+}
+
+/** Lucide circle-alert (not in Icon.tsx yet). */
+function AlertCircle() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 8v4" />
+      <path d="M12 16h.01" />
+    </svg>
   );
 }

@@ -1,57 +1,90 @@
-import type { ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useSyncExternalStore, type ReactNode } from 'react';
+import { Bar, BarChart, LabelList, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { Icon } from './Icon';
 
 /**
- * Chart conventions (dataviz skill, reference palette; validated: blue/orange and blue/critical pass all checks).
- * Categorical slots in fixed order; status red is reserved for "failed"/"overdue" and always labelled.
- * Light mode only: the app has no dark theme yet.
+ * Chart colours are the theme tokens themselves (SVG fills accept `var(...)`), so charts follow light/dark.
+ * One bold blue series; the secondary series is blue-soft (or ink when it needs to stand apart);
+ * red is reserved for overdue/failed and always named in a legend or label.
  */
 export const VIZ = {
-  surface: '#ffffff',
-  series1: '#2a78d6',
-  series2: '#eb6834',
-  critical: '#d03b3b',
-  grid: '#e7e5e4',
-  axis: '#78716c',
+  surface: 'var(--color-surface)',
+  series1: 'var(--color-blue)',
+  series2: 'var(--color-blue-soft)',
+  ink: 'var(--color-ink)',
+  good: 'var(--color-mint)',
+  critical: 'var(--color-danger)',
+  grid: 'var(--color-line)',
+  axis: 'var(--color-muted)',
 };
 
+/** Analytics KPI: hairline on top, label, big number, quiet line under it. */
 export function StatTile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-stone-200 bg-white p-4">
-      <div className="text-xs uppercase tracking-wide text-stone-500">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums text-stone-900">{value}</div>
-      {sub && <div className="mt-0.5 text-sm text-stone-600">{sub}</div>}
+    <div className="min-w-0 border-t border-line pt-4">
+      <div className="text-sm font-semibold text-ink">{label}</div>
+      <div className="display mt-1.5 text-2xl tabular-nums sm:text-[36px]">{value}</div>
+      {sub && <div className="mt-1.5 text-[13px] text-muted sm:text-sm">{sub}</div>}
     </div>
   );
 }
 
-/** Card + chart + a "Show as table" view (identity/values never color-alone). */
-export function ChartCard({ title, subtitle, children, table, empty }: {
+export type LegendItem = { label: string; color: string; outlined?: boolean };
+
+export function Legend({ items }: { items: LegendItem[] }) {
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-text">
+      {items.map((i) => (
+        <li key={i.label} className="flex items-center gap-1.5">
+          <span className={`size-3 rounded-[3px] ${i.outlined ? 'border border-line' : ''}`} style={{ background: i.color }} />
+          {i.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * A chart section with a "Show as table" alternative (values never colour-alone).
+ * `size="lg"` is the Analytics look (big title, sits on the page); `md` is the Admin look (smaller title, hairline on top).
+ */
+export function ChartCard({ title, subtitle, children, table, empty, legend, figure, size = 'lg' }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   table: { head: string[]; rows: (string | number)[][] };
   empty?: boolean;
+  legend?: LegendItem[];
+  figure?: ReactNode;
+  size?: 'lg' | 'md';
 }) {
+  const lg = size === 'lg';
   return (
-    <section className="rounded-lg border border-stone-200 bg-white p-4">
-      <h2 className="font-semibold text-stone-900">{title}</h2>
-      {subtitle && <p className="text-sm text-stone-600">{subtitle}</p>}
+    <section className={`min-w-0 ${lg ? 'space-y-4 sm:space-y-5' : 'space-y-4 border-t border-line pt-5'}`}>
+      <div className={`flex flex-col gap-4 ${lg ? 'sm:flex-row sm:items-end sm:justify-between' : ''}`}>
+        <div className="flex min-w-0 items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className={`display ${lg ? 'text-[22px] sm:text-[28px]' : 'text-[22px]'}`}>{title}</h2>
+            {subtitle && <p className={`mt-1 text-muted ${lg ? 'text-[15px]' : 'text-sm'}`}>{subtitle}</p>}
+          </div>
+          {figure && <div className="shrink-0 pt-1 text-sm font-semibold text-ink">{figure}</div>}
+        </div>
+        {legend && <Legend items={legend} />}
+      </div>
       {empty ? (
-        <p className="py-10 text-center text-sm text-stone-500">No data in this range.</p>
+        <p className="rounded-2xl bg-canvas py-10 text-center text-sm text-muted">No data in this range.</p>
       ) : (
         <>
-          <div className="mt-3">{children}</div>
-          <details className="mt-2 text-sm">
-            <summary className="cursor-pointer text-stone-500 hover:text-stone-800">Show as table</summary>
-            <table className="mt-2 w-full text-left">
-              <thead className="text-stone-500"><tr>{table.head.map((h, i) => <th key={h} className={`py-1 font-medium ${i ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
-              <tbody>
-                {table.rows.map((r, i) => (
-                  <tr key={i} className="border-t border-stone-100">{r.map((c, j) => <td key={j} className={`py-1 ${j ? 'text-right tabular-nums' : ''}`}>{c}</td>)}</tr>
-                ))}
-              </tbody>
-            </table>
+          {children}
+          <details className="group text-sm">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 font-semibold text-blue-text [&::-webkit-details-marker]:hidden">
+              <span className="group-open:hidden">Show as table</span>
+              <span className="hidden group-open:inline">Hide table</span>
+              <Icon name="chevron-down" size={14} className="transition group-open:rotate-180" />
+            </summary>
+            <div className="mt-3 overflow-x-auto">
+              <DataTable head={table.head} rows={table.rows} />
+            </div>
           </details>
         </>
       )}
@@ -59,56 +92,130 @@ export function ChartCard({ title, subtitle, children, table, empty }: {
   );
 }
 
-/** Legend labels wear text ink; the swatch beside them carries the series colour. */
-const legendText = (value: string) => <span style={{ color: '#44403c' }}>{value}</span>;
+/** Plain data table: muted head, hairline-separated rows, numbers right-aligned. */
+export function DataTable({ head, rows }: { head: ReactNode[]; rows: ReactNode[][] }) {
+  return (
+    <table className="w-full text-left text-[15px]">
+      <thead>
+        <tr>
+          {head.map((h, i) => (
+            <th key={i} className={`pb-2.5 text-[13px] font-semibold text-muted ${i ? 'pl-3 text-right' : ''}`}>{h}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i} className="border-t border-line">
+            {r.map((c, j) => (
+              <td key={j} className={`py-3 ${j ? 'pl-3 text-right whitespace-nowrap text-text tabular-nums' : 'font-semibold text-ink'}`}>{c}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
-const axisProps = { tick: { fill: VIZ.axis, fontSize: 12 }, tickLine: false, axisLine: { stroke: VIZ.grid } } as const;
+const axisTick = { fill: VIZ.axis, fontSize: 12 };
 const tooltipProps = {
-  cursor: { fill: 'rgba(120,113,108,0.08)' },
-  contentStyle: { borderRadius: 8, border: '1px solid #e7e5e4', fontSize: 13 },
+  cursor: { fill: 'var(--color-canvas)' },
+  contentStyle: {
+    borderRadius: 12,
+    border: '1px solid var(--color-line)',
+    background: 'var(--color-raised)',
+    color: 'var(--color-ink)',
+    fontSize: 13,
+    boxShadow: '0 8px 24px rgb(0 0 0 / 0.08)',
+  },
+  labelStyle: { color: 'var(--color-ink)', fontWeight: 600, marginBottom: 2 },
+  itemStyle: { color: 'var(--color-text)', padding: 0 },
 } as const;
 
 type Series = { key: string; label: string; color: string };
 
-/** Vertical bars over a category axis (months, weeks, days). Multiple series stack. */
-export function ColumnChart({ data, x, series, format, xFormat, height = 240 }: {
+/** True at the `sm` breakpoint and up; column labels only fit there. */
+const smQuery = '(min-width: 640px)';
+const useWide = () =>
+  useSyncExternalStore(
+    (cb) => {
+      const m = matchMedia(smQuery);
+      m.addEventListener('change', cb);
+      return () => m.removeEventListener('change', cb);
+    },
+    () => matchMedia(smQuery).matches,
+  );
+
+/**
+ * Vertical bars over a category axis (months, weeks, days). Multiple series stack, 2px apart,
+ * with the rounded end on the top segment. No y-axis: `labels` prints each column's total above it,
+ * and the tooltip and table carry exact values.
+ */
+export function ColumnChart({ data, x, series, format, xFormat, height = 240, labels = false, xAxis = true, minTickGap = 8 }: {
   data: object[];
   x: string;
   series: Series[];
   format: (n: number) => string;
   xFormat?: (v: string) => string;
   height?: number;
+  labels?: boolean;
+  xAxis?: boolean;
+  minTickGap?: number;
 }) {
   const stacked = series.length > 1;
+  labels = useWide() && labels;
+  // The column total is printed above whichever series is the topmost non-zero segment of that column.
+  const rows = labels
+    ? (data as Record<string, unknown>[]).map((d) => {
+        const vals = series.map((s) => Number(d[s.key] ?? 0));
+        const top = vals.reduce((t, v, k) => (v ? k : t), -1);
+        const total = vals.reduce((t, v) => t + v, 0);
+        return { ...d, ...Object.fromEntries(series.map((_, k) => [`__label${k}`, k === top ? total : null])) };
+      })
+    : data;
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} margin={{ top: 8, right: 8, left: 8, bottom: 0 }} barCategoryGap="30%">
-        <CartesianGrid vertical={false} stroke={VIZ.grid} />
-        <XAxis dataKey={x} {...axisProps} tickFormatter={xFormat} />
-        <YAxis {...axisProps} axisLine={false} tickFormatter={format} width={72} />
+      <BarChart data={rows} margin={{ top: labels ? 20 : 4, right: 0, left: 0, bottom: 0 }} barCategoryGap={data.length > 20 ? '18%' : '22%'}>
+        <XAxis
+          dataKey={x}
+          hide={!xAxis}
+          tick={axisTick}
+          tickLine={false}
+          axisLine={{ stroke: VIZ.grid }}
+          tickFormatter={xFormat}
+          interval="preserveStartEnd"
+          minTickGap={minTickGap}
+          tickMargin={8}
+        />
         <Tooltip {...tooltipProps} formatter={(v) => format(Number(v))} labelFormatter={(l) => (xFormat ? xFormat(String(l)) : l)} />
-        {stacked && <Legend iconType="square" wrapperStyle={{ fontSize: 13 }} formatter={legendText} />}
-        {series.map((s, i) => (
-          <Bar
-            key={s.key}
-            dataKey={s.key}
-            name={s.label}
-            fill={s.color}
-            stackId={stacked ? 'a' : undefined}
-            // 4px rounded data-end on the top segment only; 2px surface gap between segments.
-            radius={!stacked || i === series.length - 1 ? [4, 4, 0, 0] : 0}
-            stroke={VIZ.surface}
-            strokeWidth={stacked ? 2 : 0}
-            maxBarSize={48}
-            isAnimationActive={false}
-          />
-        ))}
+        {series.map((s, k) => {
+          const top = k === series.length - 1;
+          return (
+            <Bar
+              key={s.key}
+              dataKey={s.key}
+              name={s.label}
+              fill={s.color}
+              stackId={stacked ? 'a' : undefined}
+              radius={top ? [4, 4, 0, 0] : 0}
+              stroke={stacked ? VIZ.surface : undefined}
+              strokeWidth={stacked ? 2 : 0}
+              isAnimationActive={false}
+            >
+              {labels && (
+                <LabelList dataKey={`__label${k}`} position="top" offset={6} formatter={(v: unknown) => (v == null ? '' : format(Number(v)))} style={{ fill: VIZ.axis, fontSize: 11 }} />
+              )}
+            </Bar>
+          );
+        })}
       </BarChart>
     </ResponsiveContainer>
   );
 }
 
-/** Horizontal bars, sorted by the caller (largest first). Single series: no legend; the title names it. */
+/**
+ * Horizontal bars, sorted by the caller (largest first). Plain HTML so labels and values stay real text:
+ * label | bar | value on wide screens, label and value over the bar on phones.
+ */
 export function BarList({ data, label, value, format, color = VIZ.series1 }: {
   data: object[];
   label: string;
@@ -116,40 +223,22 @@ export function BarList({ data, label, value, format, color = VIZ.series1 }: {
   format: (n: number) => string;
   color?: string;
 }) {
+  const rows = data as Record<string, string | number>[];
+  const max = Math.max(1, ...rows.map((r) => Number(r[value])));
   return (
-    <ResponsiveContainer width="100%" height={Math.max(120, data.length * 36 + 24)}>
-      <BarChart data={data} layout="vertical" margin={{ top: 0, right: 16, left: 8, bottom: 0 }} barCategoryGap="28%">
-        <CartesianGrid horizontal={false} stroke={VIZ.grid} />
-        <XAxis type="number" {...axisProps} tickFormatter={format} />
-        <YAxis type="category" dataKey={label} {...axisProps} axisLine={false} width={120} />
-        <Tooltip {...tooltipProps} formatter={(v) => format(Number(v))} />
-        <Bar dataKey={value} fill={color} radius={[0, 4, 4, 0]} maxBarSize={22} isAnimationActive={false} />
-      </BarChart>
-    </ResponsiveContainer>
-  );
-}
-
-/** Change over time: 2px lines, markers only on hover. */
-export function TrendLine({ data, x, series, format, xFormat, height = 220 }: {
-  data: object[];
-  x: string;
-  series: Series[];
-  format: (n: number) => string;
-  xFormat?: (v: string) => string;
-  height?: number;
-}) {
-  return (
-    <ResponsiveContainer width="100%" height={height}>
-      <LineChart data={data} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
-        <CartesianGrid vertical={false} stroke={VIZ.grid} />
-        <XAxis dataKey={x} {...axisProps} tickFormatter={xFormat} minTickGap={24} />
-        <YAxis {...axisProps} axisLine={false} tickFormatter={format} allowDecimals={false} width={40} />
-        <Tooltip contentStyle={tooltipProps.contentStyle} formatter={(v) => format(Number(v))} labelFormatter={(l) => (xFormat ? xFormat(String(l)) : l)} />
-        {series.length > 1 && <Legend iconType="plainline" wrapperStyle={{ fontSize: 13 }} formatter={legendText} />}
-        {series.map((s) => (
-          <Line key={s.key} type="linear" isAnimationActive={false} dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2} dot={false} activeDot={{ r: 5, stroke: VIZ.surface, strokeWidth: 2 }} />
-        ))}
-      </LineChart>
-    </ResponsiveContainer>
+    <ul className="space-y-3.5 sm:space-y-3">
+      {rows.map((r) => {
+        const v = Number(r[value]);
+        return (
+          <li key={String(r[label])} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 text-sm sm:grid-cols-[110px_1fr_120px]">
+            <span className="truncate text-ink">{r[label]}</span>
+            <span className="h-3.5 sm:order-none sm:h-5 col-span-2 order-last sm:col-span-1">
+              <span className="block h-full rounded-r" style={{ width: `${Math.max(1, (v / max) * 100)}%`, background: color }} />
+            </span>
+            <span className="text-right font-semibold text-ink tabular-nums">{format(v)}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

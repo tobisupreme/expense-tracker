@@ -17,13 +17,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center px-4">
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 lg:bottom-6">
         {toast && (
-          <div className="pointer-events-auto flex items-center gap-4 rounded-lg bg-stone-900 px-4 py-3 text-sm text-white shadow-lg">
+          <div className="pointer-events-auto flex items-center gap-4 rounded-full bg-inverse px-5 py-3 text-[15px] text-on-inverse">
             <span>{toast.message}</span>
             {toast.action && (
               <button
-                className="font-semibold text-brand-50 underline"
+                className="font-semibold underline"
                 onClick={() => {
                   toast.action!.run();
                   setToast(null);

@@ -5,35 +5,104 @@ import { useAuth } from '../auth';
 import { longDate, money } from '../format';
 import { usePay, useSkip, useUndoPayment } from '../queries';
 import { useToast } from './Toast';
-import { Alert, Button, Field } from './ui';
+import { Alert, Button, Field, Pill, type PillTone } from './ui';
+
+/** Today in the signed-in user's timezone, as "YYYY-MM-DD". */
+export const useToday = () => todayIn(useAuth().user!.timezone);
+
+const utc = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+/** Whole days from `from` to `to` (positive when `to` is later). */
+export const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / 86_400_000);
+
+/** "Wed 25 Nov", with the year added when it isn't this year's. */
+export function dayDate(iso: string, today?: string): string {
+  const sameYear = !today || today.slice(0, 4) === iso.slice(0, 4);
+  return new Date(utc(iso)).toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: sameYear ? undefined : 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** Totals per currency, joined: "₦571,900 and $15.00". */
+export function sumByCurrency(items: { amountMinor: number; currency: string }[]): string {
+  const totals = new Map<string, number>();
+  for (const i of items) totals.set(i.currency, (totals.get(i.currency) ?? 0) + i.amountMinor);
+  return [...totals].map(([c, t]) => money(t, c)).join(' and ');
+}
+
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function StatusBadge({ status }: { status: Expense['status'] }) {
   if (status === 'active') return null;
-  const cls = status === 'paused' ? 'bg-amber-100 text-amber-900' : 'bg-stone-200 text-stone-700';
-  return <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${cls}`}>{status === 'paused' ? 'Paused' : 'Cancelled'}</span>;
+  return <Pill tone="muted">{status === 'paused' ? 'Paused' : 'Cancelled'}</Pill>;
+}
+
+/** The one pill that sums up where an expense stands. */
+export function statusOf(e: Expense, today: string): { tone: PillTone; label: string } {
+  if (e.status === 'cancelled') return { tone: 'muted', label: 'Cancelled' };
+  if (e.status === 'paused') return { tone: 'muted', label: 'Paused' };
+  if (e.settledAt) return { tone: 'paid', label: 'Paid' };
+  if (!e.nextDueDate) return { tone: 'muted', label: 'No date' };
+  if (e.nextDueDate < today) return { tone: 'overdue', label: 'Overdue' };
+  if (e.nextDueDate === today) return { tone: 'today', label: 'Due today' };
+  return { tone: 'upcoming', label: 'Upcoming' };
+}
+
+export function StatusPill({ e, today }: { e: Expense; today: string }) {
+  const s = statusOf(e, today);
+  return <Pill tone={s.tone}>{s.label}</Pill>;
 }
 
 export const scheduleLabel = (e: Expense) => (e.schedule ? describeSchedule(e.schedule.unit, e.schedule.count) : 'One-off');
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+/** "Utilities, every 2 months" (or the provider first when `provider` is set). */
+export const subtitle = (e: Expense, first: 'category' | 'provider' = 'category') =>
+  [first === 'provider' ? e.provider : e.category?.name, lower(scheduleLabel(e))].filter(Boolean).join(', ');
 
-/** "Due 1 Oct 2026 · 2 periods missed", "Paid", "Needs a date" */
-export function DueText({ e }: { e: Expense }) {
-  if (e.settledAt) return <span className="text-stone-500">Paid</span>;
-  if (!e.nextDueDate) return <span className="text-amber-800">Needs a date</span>;
-  if (e.missedPeriods > 0) {
+/** "Since Thu 15 Oct", "Today", "Wed 25 Nov", "Paid", "Needs a date" */
+export function DueText({ e, today: todayProp }: { e: Expense; today?: string }) {
+  const userToday = useToday();
+  const today = todayProp ?? userToday;
+  if (e.settledAt) return <span className="text-muted">Paid {dayDate(e.settledAt.slice(0, 10), today)}</span>;
+  if (!e.nextDueDate) return <span className="text-muted">Needs a date</span>;
+  if (e.nextDueDate < today && e.status === 'active') {
     return (
-      <span className="font-medium text-red-700">
-        ⚠ Past due since {longDate(e.nextDueDate)}
-        {e.missedPeriods > 1 && ` · ${e.missedPeriods} periods missed`}
+      <span className="font-semibold text-danger-text">
+        Since {dayDate(e.nextDueDate, today)}
+        {e.missedPeriods > 1 && <span className="font-normal">, {e.missedPeriods} periods missed</span>}
       </span>
     );
   }
-  return <span className="text-stone-600">Due {longDate(e.nextDueDate)}</span>;
+  if (e.nextDueDate === today) return <span className="font-semibold text-text">Today</span>;
+  return <span className="text-text">{dayDate(e.nextDueDate, today)}</span>;
 }
 
 export const canPay = (e: Expense) => e.status !== 'cancelled' && !e.settledAt && !!e.nextDueDate;
 
-/** Mark paid (one click, with Undo toast) + Skip + "Pay with details…". */
-export function PayActions({ e, compact = false }: { e: Expense; compact?: boolean }) {
+const onBlueSkip =
+  'inline-flex items-center justify-center rounded-full border border-on-blue-line font-semibold whitespace-nowrap text-on-blue transition hover:bg-on-blue-line disabled:cursor-not-allowed disabled:opacity-50';
+
+/**
+ * Mark paid (one click, with Undo toast) + Skip + "Pay with details".
+ * `tone="blue"` styles the buttons for the blue pay band; `size="sm"` for list rows.
+ */
+export function PayActions({
+  e,
+  compact = false,
+  tone = 'page',
+  size = 'md',
+}: {
+  e: Expense;
+  compact?: boolean;
+  tone?: 'page' | 'blue';
+  size?: 'md' | 'sm';
+}) {
   const pay = usePay();
   const skip = useSkip();
   const undo = useUndoPayment();
@@ -50,22 +119,30 @@ export function PayActions({ e, compact = false }: { e: Expense; compact?: boole
         onError: (err) => toast({ message: (err as ApiError).message }),
       },
     );
+  const doSkip = () => skip.mutate(e.id, { onSuccess: () => toast({ message: `${e.name} skipped to the next period` }) });
+  const pad = size === 'sm' ? 'px-3.5 py-1.5 text-sm' : 'px-[18px] py-2.5 text-[15px]';
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button onClick={markPaid} disabled={pay.isPending}>Mark paid</Button>
-      {e.kind === 'recurring' && (
-        <Button
-          variant="secondary"
-          disabled={skip.isPending}
-          onClick={() => skip.mutate(e.id, { onSuccess: () => toast({ message: `${e.name} skipped to the next period` }) })}
-        >
-          Skip
-        </Button>
-      )}
+      <Button variant="dark" size={size} onClick={markPaid} disabled={pay.isPending}>
+        Mark paid
+      </Button>
+      {e.kind === 'recurring' &&
+        (tone === 'blue' ? (
+          <button className={`${onBlueSkip} ${pad}`} disabled={skip.isPending} onClick={doSkip}>
+            Skip
+          </button>
+        ) : (
+          <Button variant="secondary" size={size} disabled={skip.isPending} onClick={doSkip}>
+            Skip
+          </Button>
+        ))}
       {!compact && (
-        <button className="text-sm text-brand-700 underline" onClick={() => setDetails(true)}>
-          Pay with details…
+        <button
+          className={`rounded-full px-3 py-2.5 text-[15px] font-semibold underline-offset-4 hover:underline ${tone === 'blue' ? 'text-on-blue' : 'text-blue-text'}`}
+          onClick={() => setDetails(true)}
+        >
+          Pay with details
         </button>
       )}
       {details && <PayDialog e={e} onClose={() => setDetails(false)} />}
@@ -102,19 +179,25 @@ function PayDialog({ e, onClose }: { e: Expense; onClose: () => void }) {
   };
 
   return (
-    <dialog ref={ref} onClose={onClose} className="m-auto w-full max-w-sm rounded-lg p-0 shadow-xl backdrop:bg-stone-900/40">
-      <form onSubmit={submit} className="space-y-4 p-5">
-        <h2 className="text-lg font-semibold">Pay {e.name}</h2>
-        <p className="text-sm text-stone-600">
-          For the occurrence due {longDate(e.nextDueDate!)} · expected {money(e.amountMinor, e.currency)}
-        </p>
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-[24px] border border-line bg-surface p-0 text-text backdrop:bg-spotlight/60"
+    >
+      <form onSubmit={submit} className="space-y-5 p-6">
+        <div>
+          <h2 className="display text-2xl">Pay {e.name}</h2>
+          <p className="mt-1.5 text-[15px] text-text">
+            For the bill due {longDate(e.nextDueDate!)}. Expected {money(e.amountMinor, e.currency)}.
+          </p>
+        </div>
         {error && <Alert>{error}</Alert>}
         <Field label="Paid on" type="date" value={paidOn} onChange={(ev) => setPaidOn(ev.target.value)} required />
         <Field label={`Amount paid (${e.currency})`} inputMode="decimal" value={amount} onChange={(ev) => setAmount(ev.target.value)} required />
         <Field label="Note (optional)" value={note} onChange={(ev) => setNote(ev.target.value)} />
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 pt-1">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={pay.isPending}>Record payment</Button>
+          <Button type="submit" variant="dark" disabled={pay.isPending}>Record payment</Button>
         </div>
       </form>
     </dialog>

@@ -3,7 +3,8 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useSubmit } from '../useSubmit';
 import { Turnstile } from './Turnstile';
-import { Alert, Button } from './ui';
+import { Icon } from './Icon';
+import { Button } from './ui';
 
 export function VerifyBanner() {
   const { user } = useAuth();
@@ -14,23 +15,28 @@ export function VerifyBanner() {
   if (!user || user.emailVerified) return null;
 
   return (
-    <Alert tone="warning">
-      <div className="flex flex-wrap items-center gap-3">
-        <span>Verify your email to get reminders. We sent a link to {user.email}.</span>
-        {sent ? (
-          <span className="font-medium">New link sent.</span>
-        ) : (
-          !open && (
-            <button className="font-medium underline" onClick={() => setOpen(true)}>
-              Resend
-            </button>
-          )
-        )}
+    <div role="status" className="rounded-2xl bg-canvas px-4 py-3.5 text-[15px] text-text sm:px-5">
+      <div className="flex items-start gap-3">
+        <Icon name="mail" size={20} className="mt-0.5 text-muted" />
+        <p className="min-w-0 flex-1">
+          <span className="font-semibold text-ink">Verify your email to get reminders.</span>{' '}
+          <span className="break-words">We sent a link to {user.email}.</span>{' '}
+          {sent ? (
+            <span className="font-semibold text-mint-text">New link sent.</span>
+          ) : (
+            !open && (
+              <button className="font-semibold text-blue-text hover:underline" onClick={() => setOpen(true)}>
+                Resend
+              </button>
+            )
+          )}
+        </p>
       </div>
       {open && !sent && (
-        <div className="mt-3 flex flex-wrap items-center gap-3">
+        <div className="mt-3 flex flex-wrap items-center gap-3 sm:pl-8">
           <Turnstile key={attempt} action="resend-verification" onToken={setToken} />
           <Button
+            size="sm"
             disabled={pending || !token}
             onClick={() =>
               run(async () => {
@@ -41,9 +47,9 @@ export function VerifyBanner() {
           >
             Send new link
           </Button>
-          {error && <span className="text-red-700">{error.message}</span>}
+          {error && <span role="alert" className="text-danger-text">{error.message}</span>}
         </div>
       )}
-    </Alert>
+    </div>
   );
 }

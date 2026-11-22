@@ -8,7 +8,7 @@ import { GoogleButton } from '../components/GoogleButton';
 import { Turnstile } from '../components/Turnstile';
 import { Alert, Button, Field } from '../components/ui';
 import { useSubmit } from '../useSubmit';
-import { Divider } from './Login';
+import { Divider, SUBMIT } from './Login';
 
 export function Register() {
   const { signIn } = useAuth();
@@ -31,16 +31,21 @@ export function Register() {
   const emailError = fields.email ?? (error && [409, 422].includes(error.status) ? error.message : undefined);
 
   return (
-    <AuthLayout title="Create your account" footer={<>Already have an account? <Link className="font-medium text-brand-700 underline" to="/login">Sign in</Link></>}>
-      <form onSubmit={submit} className="space-y-4" noValidate>
+    <AuthLayout
+      title="Create your account"
+      sub="Add your bills once and see what’s due, what you missed and what’s coming."
+      footer={<>Already have an account? <Link className="font-semibold text-blue-text hover:underline" to="/login">Sign in</Link></>}
+    >
+      <form onSubmit={submit} className="space-y-[18px]" noValidate>
         {error && !emailError && <Alert>{error.message}</Alert>}
         <Field label="Name" autoComplete="name" required value={form.name} onChange={set('name')} error={fields.name} />
-        <Field label="Email" type="email" autoComplete="email" required value={form.email} onChange={set('email')} error={emailError}
- />
-        {fields.email && error?.requestId && <p className="-mt-3 text-xs text-stone-500">Ref: {error.requestId.slice(0, 8)}</p>}
+        <Field label="Email" type="email" autoComplete="email" required value={form.email} onChange={set('email')} error={emailError} />
+        {fields.email && error?.requestId && <p className="-mt-3 text-[13px] text-muted">Ref: {error.requestId.slice(0, 8)}</p>}
         <Field label="Password" type="password" autoComplete="new-password" required minLength={10} value={form.password} onChange={set('password')} error={fields.password} hint="At least 10 characters" />
-        <Turnstile key={attempt} action="register" onToken={setToken} />
-        <Button type="submit" className="w-full" disabled={pending || !token}>
+        <div className="pt-2.5">
+          <Turnstile key={attempt} action="register" onToken={setToken} />
+        </div>
+        <Button type="submit" className={SUBMIT} disabled={pending || !token}>
           {pending ? 'Creating account…' : 'Create account'}
         </Button>
       </form>

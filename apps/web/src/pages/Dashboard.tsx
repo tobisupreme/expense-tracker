@@ -1,93 +1,232 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { Dashboard as DashboardT, Expense } from 'shared';
+import { addDays, type CalendarEvent, type Dashboard as DashboardT, type Expense } from 'shared';
 import { api } from '../api';
-import { DueText, PayActions } from '../components/expense-bits';
-import { Button, buttonClass, Card } from '../components/ui';
+import { dayDate, daysBetween, PayActions, plural, StatusPill, subtitle, sumByCurrency } from '../components/expense-bits';
+import { Icon } from '../components/Icon';
+import { Button, buttonClass } from '../components/ui';
 import { money } from '../format';
 import { useInvalidateMoney } from '../queries';
 
+const BAND_DAYS = 10;
+
 export function Dashboard() {
   const dash = useQuery({ queryKey: ['dashboard'], queryFn: () => api<DashboardT>('/dashboard') });
-  if (dash.isPending) return <p className="text-stone-500">Loading…</p>;
-  if (!dash.data) return <p className="text-red-700">Couldn’t load the dashboard.</p>;
+  if (dash.isPending) return <p className="text-muted">Loading…</p>;
+  if (!dash.data) return <p className="text-danger-text">Couldn’t load the dashboard.</p>;
   const d = dash.data;
-  const empty = !d.pastDue.length && !d.dueToday.length && !d.upcoming.length && !d.needsDate.length;
+  const toPay = [...d.pastDue, ...d.dueToday, ...d.upcoming];
+  const empty = !toPay.length && !d.needsDate.length;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <Link to="/expenses/new" className={buttonClass()}>Add expense</Link>
-      </div>
-
-      {d.totals.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {d.totals.map((t) => (
-            <div key={t.currency} className="rounded-lg border border-stone-200 bg-white p-4">
-              <div className="text-xs uppercase tracking-wide text-stone-500">Committed recurring · {t.currency}</div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums">{money(t.monthlyMinor, t.currency)}<span className="text-sm font-normal text-stone-500"> / month</span></div>
-              <div className="text-sm text-stone-600 tabular-nums">{money(t.annualMinor, t.currency)} / year</div>
-            </div>
-          ))}
-        </div>
-      )}
+    <>
+      <Headline d={d} />
 
       {empty ? (
-        <Card>
-          <div className="py-6 text-center">
-            <p className="text-lg font-medium">Nothing due. Add your first expense.</p>
-            <p className="mt-1 text-sm text-stone-600">Track rent, subscriptions and one-off bills. You’ll see what’s due and what you missed here.</p>
-            <div className="mt-4 flex justify-center gap-3">
-              <Link to="/expenses/new" className={buttonClass()}>Add an expense</Link>
-              <Link to="/import" className={buttonClass('secondary')}>Import CSV</Link>
-            </div>
+        <section className="rounded-[28px] bg-canvas px-6 py-12 text-center">
+          <h2 className="display text-2xl">Nothing due. Add your first expense.</h2>
+          <p className="mx-auto mt-2 max-w-md text-[15px] text-text">
+            Track rent, subscriptions and one-off bills. You’ll see what’s due and what you missed here.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link to="/expenses/new" className={buttonClass()}>Add an expense</Link>
+            <Link to="/import" className={buttonClass('secondary')}>Import CSV</Link>
           </div>
-        </Card>
+        </section>
       ) : (
         <>
-          <Section title="Past due" tone="danger" items={d.pastDue} empty="Nothing overdue." />
-          <Section title="Due today" items={d.dueToday} empty="Nothing due today." />
-          <Section title={`Upcoming · next ${d.upcomingDays} days`} items={d.upcoming} empty="Nothing in the next few days." />
-          {d.needsDate.length > 0 && <NeedsDate items={d.needsDate} />}
+          <BillRun d={d} />
+          <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-16">
+            <ToPay d={d} items={toPay} />
+            <div className="grid content-start gap-10 md:grid-cols-2 md:gap-8 lg:grid-cols-1">
+              {d.totals.length > 0 && <Committed totals={d.totals} />}
+              {d.needsDate.length > 0 && <NeedsDate items={d.needsDate} />}
+            </div>
+          </div>
         </>
       )}
-    </div>
+    </>
   );
 }
 
-function Section({ title, items, empty, tone }: { title: string; items: Expense[]; empty: string; tone?: 'danger' }) {
+/** "3 bills are overdue" + a line that says what that means. */
+function Headline({ d }: { d: DashboardT }) {
+  const date = new Date(`${d.today}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const todayLine = d.dueToday.length === 1 ? `${d.dueToday[0].name} is due today.` : d.dueToday.length ? `${d.dueToday.length} bills are due today.` : '';
+  let title: string;
+  let sub: string;
+  if (d.pastDue.length) {
+    title = d.pastDue.length === 1 ? '1 bill is overdue' : `${d.pastDue.length} bills are overdue`;
+    sub = `${sumByCurrency(d.pastDue)} to catch up on. ${todayLine}`;
+  } else if (d.dueToday.length) {
+    title = d.dueToday.length === 1 ? '1 bill is due today' : `${d.dueToday.length} bills are due today`;
+    sub = `${sumByCurrency(d.dueToday)} to pay today. Nothing is overdue.`;
+  } else if (d.upcoming.length) {
+    title = 'Nothing is overdue';
+    sub = `${plural(d.upcoming.length, 'bill')} due in the next ${d.upcomingDays} days, ${sumByCurrency(d.upcoming)} in total.`;
+  } else {
+    title = 'You’re all caught up';
+    sub = `Nothing is due in the next ${d.upcomingDays} days.`;
+  }
   return (
-    <section aria-labelledby={title} className={`rounded-lg border bg-white ${tone === 'danger' && items.length ? 'border-red-200' : 'border-stone-200'}`}>
-      <h2 id={title} className={`flex items-center gap-2 border-b px-4 py-3 font-semibold ${tone === 'danger' && items.length ? 'border-red-100 bg-red-50 text-red-800' : 'border-stone-100'}`}>
-        {title} <span className="rounded-full bg-stone-100 px-2 text-xs font-medium text-stone-700">{items.length}</span>
-      </h2>
-      {items.length ? (
-        <ul className="divide-y divide-stone-100">
-          {items.map((e) => (
-            <li key={e.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-              <div className="min-w-48 flex-1">
-                <Link to={`/expenses/${e.id}`} className="font-medium hover:underline">{e.name}</Link>
-                <div className="text-sm"><DueText e={e} /></div>
+    <header>
+      <p className="text-sm font-medium text-muted sm:text-base">{date}</p>
+      <h1 className="display mt-2 text-[42px] leading-[1.05] tracking-[-0.03em] sm:text-[52px] lg:text-[64px]">{title}</h1>
+      <p className="mt-2.5 text-base text-text sm:text-[19px]">{sub}</p>
+    </header>
+  );
+}
+
+/** The blue band: overdue bills pulled to the front, then the next ten days. */
+function BillRun({ d }: { d: DashboardT }) {
+  const to = addDays(d.today, BAND_DAYS - 1);
+  // Projected occurrences (a weekly bill shows on every day it falls), from the calendar feed.
+  const events = useQuery({
+    queryKey: ['calendar', { from: d.today, to }],
+    queryFn: () => api<CalendarEvent[]>(`/calendar/events?from=${d.today}&to=${to}`),
+  });
+  const days = Array.from({ length: BAND_DAYS }, (_, i) => addDays(d.today, i));
+  const due = (date: string) => (events.data ?? []).filter((ev) => ev.type === 'due' && ev.date === date);
+
+  return (
+    <section aria-label={`Bills in the next ${BAND_DAYS} days`} className="-mx-2 flex flex-col gap-4 rounded-[24px] bg-blue p-4 sm:mx-0 lg:flex-row lg:gap-6 lg:rounded-[28px] lg:p-6">
+      {d.pastDue.length > 0 && <Overdue items={d.pastDue} today={d.today} />}
+      <ol className="-mx-4 flex min-w-0 flex-1 gap-2 overflow-x-auto px-4 lg:mx-0 lg:overflow-visible lg:px-0">
+        {days.map((date, i) => {
+          const today = i === 0;
+          const day = Number(date.slice(8));
+          const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' });
+          const month = new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' });
+          return (
+            <li key={date} className="flex w-[92px] shrink-0 flex-col gap-2 lg:w-auto lg:min-w-0 lg:flex-1">
+              <div className={`rounded-xl px-2 py-1.5 lg:p-2 ${today ? 'bg-sun text-on-sun' : 'text-on-blue'}`}>
+                <div className={`text-xs font-semibold ${today ? '' : 'text-on-blue-muted'}`}>
+                  {today ? 'Today' : day === 1 ? `${weekday}, ${month}` : weekday}
+                </div>
+                <div className="display text-[22px] leading-tight lg:text-2xl">{day}</div>
               </div>
-              <div className="font-medium tabular-nums">{money(e.amountMinor, e.currency)}</div>
-              <PayActions e={e} compact />
+              {due(date).map((ev) => (
+                <Link
+                  key={ev.id}
+                  to={`/expenses/${ev.expenseId}`}
+                  className="block rounded-[10px] bg-on-blue-panel p-2 transition hover:opacity-90 lg:px-2.5"
+                >
+                  <div className="line-clamp-2 text-xs font-semibold text-ink lg:text-[13px]">{ev.name}</div>
+                  <div className="truncate text-xs text-text lg:text-[13px]">{money(ev.amountMinor, ev.currency)}</div>
+                </Link>
+              ))}
             </li>
-          ))}
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function Overdue({ items, today }: { items: Expense[]; today: string }) {
+  const total = sumByCurrency(items);
+  return (
+    <>
+      {/* Phones and tablets: one strip */}
+      <div className="flex items-center justify-between gap-4 rounded-[14px] bg-on-blue-panel px-3.5 py-3 lg:hidden">
+        <div className="min-w-0">
+          <div className="text-[15px] font-semibold text-ink">{items.length} overdue</div>
+          <div className="truncate text-[13px] text-muted">{items.map((e) => e.name).join(', ')}</div>
+        </div>
+        <div className="display shrink-0 text-[22px] text-danger-text">{total}</div>
+      </div>
+      {/* Desktop: a column in front of the days */}
+      <div className="hidden w-58 shrink-0 flex-col gap-2 self-start rounded-[18px] bg-on-blue-panel p-4 lg:flex">
+        <div className="flex items-baseline justify-between gap-3 pb-1.5 text-[15px] font-semibold">
+          <span className="text-ink">Overdue</span>
+          <span className="text-danger-text">{total}</span>
+        </div>
+        {items.map((e) => (
+          <Link key={e.id} to={`/expenses/${e.id}`} className="block rounded-[10px] bg-danger-soft px-2.5 py-2 transition hover:brightness-95">
+            <div className="truncate text-[13px] font-semibold text-danger-text">{e.name}</div>
+            <div className="text-[13px] text-danger-text">{money(e.amountMinor, e.currency)}</div>
+            <div className="mt-0.5 text-xs font-medium text-muted">{late(e, today)}</div>
+          </Link>
+        ))}
+      </div>
+    </>
+  );
+}
+
+const late = (e: Expense, today: string) => {
+  const n = daysBetween(e.nextDueDate!, today);
+  const missed = e.missedPeriods > 1 ? `, ${e.missedPeriods} periods missed` : '';
+  return `${plural(n, 'day')} late${missed}`;
+};
+
+function ToPay({ d, items }: { d: DashboardT; items: Expense[] }) {
+  return (
+    <section aria-labelledby="to-pay">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pb-3 md:pb-4">
+        <h2 id="to-pay" className="display text-2xl md:text-[30px]">To pay this week</h2>
+        {items.length > 0 && <p className="text-sm text-muted md:text-[15px]">{sumByCurrency(items)} across {plural(items.length, 'bill')}</p>}
+      </div>
+      {items.length ? (
+        <ul>
+          {items.map((e) => {
+            const meta = e.nextDueDate! < d.today ? late(e, d.today) : dayDate(e.nextDueDate!, d.today);
+            return (
+              <li key={e.id} className="border-t border-line py-4 md:flex md:items-center md:gap-5 md:py-[18px]">
+                {/* Status: left column from tablet up, under the name on phones */}
+                <div className="hidden w-[120px] shrink-0 flex-col items-start gap-1 md:flex">
+                  <StatusPill e={e} today={d.today} />
+                  <span className="text-[13px] text-muted">{meta}</span>
+                </div>
+                <div className="flex items-start justify-between gap-3 md:min-w-0 md:flex-1">
+                  <div className="min-w-0">
+                    <Link to={`/expenses/${e.id}`} className="text-base font-semibold text-ink hover:underline md:text-[17px]">{e.name}</Link>
+                    <div className="hidden truncate text-sm text-muted md:block">{subtitle(e)}</div>
+                  </div>
+                  <div className="display text-[19px] whitespace-nowrap md:hidden">{money(e.amountMinor, e.currency)}</div>
+                </div>
+                <div className="display hidden text-[22px] whitespace-nowrap md:block">{money(e.amountMinor, e.currency)}</div>
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 md:mt-0 md:w-[176px] md:shrink-0">
+                  <div className="flex items-center gap-2 md:hidden">
+                    <StatusPill e={e} today={d.today} />
+                    <span className="text-[13px] text-muted">{meta}</span>
+                  </div>
+                  <PayActions e={e} compact size="sm" />
+                </div>
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <p className="px-4 py-3 text-sm text-stone-500">{empty}</p>
+        <p className="border-t border-line py-4 text-[15px] text-muted">Nothing due in the next {d.upcomingDays} days.</p>
       )}
+    </section>
+  );
+}
+
+function Committed({ totals }: { totals: DashboardT['totals'] }) {
+  return (
+    <section aria-labelledby="committed">
+      <h2 id="committed" className="display text-xl lg:text-[22px]">Committed every month</h2>
+      <div className="mt-3 grid grid-cols-2 gap-3 md:mt-5 md:grid-cols-1 md:gap-5">
+        {totals.map((t) => (
+          <div key={t.currency} className="min-w-0 rounded-2xl bg-canvas p-3.5 md:rounded-none md:border-t md:border-line md:bg-transparent md:px-0 md:pt-4 md:pb-0">
+            <div className="text-xs font-semibold text-blue-text md:text-sm">{t.currency}</div>
+            <div className="display mt-0.5 truncate text-2xl md:text-[44px] md:leading-tight">{money(t.monthlyMinor, t.currency)}</div>
+            <div className="text-xs text-text md:text-[15px]">{money(t.annualMinor, t.currency)} a year</div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
 
 function NeedsDate({ items }: { items: Expense[] }) {
   return (
-    <section className="rounded-lg border border-amber-200 bg-white">
-      <h2 className="border-b border-amber-100 bg-amber-50 px-4 py-3 font-semibold text-amber-900">Needs a date <span className="text-sm font-normal">· no reminders until set</span></h2>
-      <ul className="divide-y divide-stone-100">
+    <section aria-labelledby="needs-date" className="self-start rounded-[20px] bg-canvas p-5">
+      <h2 id="needs-date" className="text-base font-semibold text-ink">Needs a date</h2>
+      <p className="mt-1 text-sm text-text">No reminders until these have a due date.</p>
+      <ul className="mt-3.5 space-y-2">
         {items.map((e) => <NeedsDateRow key={e.id} e={e} />)}
       </ul>
     </section>
@@ -98,14 +237,32 @@ function NeedsDateRow({ e }: { e: Expense }) {
   const invalidate = useInvalidateMoney();
   const [date, setDate] = useState('');
   return (
-    <li className="flex flex-wrap items-center gap-4 px-4 py-3">
-      <Link to={`/expenses/${e.id}`} className="min-w-48 flex-1 font-medium hover:underline">{e.name}</Link>
-      <span className="tabular-nums">{money(e.amountMinor, e.currency)}</span>
-      <input type="date" aria-label={`Next due date for ${e.name}`} value={date} onChange={(ev) => setDate(ev.target.value)} className="rounded-md border border-stone-300 px-2 py-1.5 text-sm" />
-      <Button variant="secondary" disabled={!date} onClick={async () => {
-        await api(`/expenses/${e.id}`, { method: 'PATCH', body: { nextDueDate: date } });
-        await invalidate();
-      }}>Set date</Button>
+    <li className="rounded-[14px] bg-surface p-3 pl-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <Link to={`/expenses/${e.id}`} className="truncate text-[15px] font-semibold text-ink hover:underline">{e.name}</Link>
+        <span className="shrink-0 text-sm text-muted">{money(e.amountMinor, e.currency)}</span>
+      </div>
+      <div className="mt-2.5 flex items-center gap-2">
+        <input
+          type="date"
+          aria-label={`Next due date for ${e.name}`}
+          value={date}
+          onChange={(ev) => setDate(ev.target.value)}
+          className="h-9 min-w-0 flex-1 rounded-xl border border-line bg-raised px-3 text-sm text-ink"
+        />
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!date}
+          onClick={async () => {
+            await api(`/expenses/${e.id}`, { method: 'PATCH', body: { nextDueDate: date } });
+            await invalidate();
+          }}
+        >
+          <Icon name="calendar" size={15} />
+          Set date
+        </Button>
+      </div>
     </li>
   );
 }

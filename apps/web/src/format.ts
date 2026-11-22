@@ -1,6 +1,8 @@
 import { formatMoney } from 'shared';
 
-export const money = (amountMinor: number, currency: string) => formatMoney(amountMinor, currency);
+/** "₦450,000" for whole amounts, "$23.33" otherwise. */
+export const money = (amountMinor: number, currency: string) =>
+  formatMoney(amountMinor, currency, undefined, { trailingZeroDisplay: 'stripIfInteger' });
 
 /** "2026-10-01" → "1 Oct 2026" (rendered as a calendar date, never shifted by timezone). */
 export function longDate(iso: string): string {
