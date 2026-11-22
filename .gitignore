@@ -14,3 +14,6 @@ apps/api/src/generated/
 .agents/
 .claude/skills/
 skills-lock.json
+
+# Design working files (Pencil .pen documents and their assets)
+design/
