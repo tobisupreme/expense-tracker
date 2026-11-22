@@ -37,10 +37,10 @@ export function toDecimalString(amountMinor: number, currency: string): string {
 }
 
 /** 12000000 NGN → "₦120,000.00" */
-export function formatMoney(amountMinor: number, currency: string, locale?: string): string {
+export function formatMoney(amountMinor: number, currency: string, locale?: string, options?: Intl.NumberFormatOptions): string {
   const digits = minorDigits(currency);
   // narrowSymbol: ₦ instead of "NGN" in locales that don't use the naira.
-  return new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).format(
+  return new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol', ...options }).format(
     amountMinor / 10 ** digits,
   );
 }

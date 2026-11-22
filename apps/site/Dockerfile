@@ -4,8 +4,10 @@ RUN corepack enable
 WORKDIR /repo
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
 COPY apps/site/package.json apps/site/
+COPY packages/shared/package.json packages/shared/
 RUN pnpm install --frozen-lockfile --filter site
 COPY apps/site apps/site
+COPY packages/shared/theme.css packages/shared/
 ARG SITE_URL
 ARG PUBLIC_APP_URL
 RUN test -n "$SITE_URL" || (echo "SITE_URL build arg is required" && exit 1)

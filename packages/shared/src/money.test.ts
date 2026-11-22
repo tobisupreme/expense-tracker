@@ -27,6 +27,9 @@ it('round-trips to a decimal string', () => {
 it('formats and validates currencies', () => {
   expect(formatMoney(12_000_000, 'NGN', 'en-NG')).toBe('₦120,000.00');
   expect(formatMoney(12_000_000, 'NGN', 'en-US')).toBe('₦120,000.00');
+  // Screens drop the kobo/cents on whole amounts; partial amounts keep them.
+  expect(formatMoney(12_000_000, 'NGN', 'en-US', { trailingZeroDisplay: 'stripIfInteger' })).toBe('₦120,000');
+  expect(formatMoney(2333, 'USD', 'en-US', { trailingZeroDisplay: 'stripIfInteger' })).toBe('$23.33');
   expect(isCurrency('NGN')).toBe(true);
   expect(isCurrency('XYZ')).toBe(false);
   expect(isCurrency('ngn')).toBe(false);
