@@ -47,6 +47,7 @@ function DisposableToggle() {
         <input
           type="checkbox"
           role="switch"
+          {...({ switch: '' } as Record<string, string>)}
           className="mt-0.5 size-4 accent-brand-700"
           checked={allowed}
           disabled={settings.isPending || update.isPending}
