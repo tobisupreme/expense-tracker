@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { addDays, type CalendarEvent, type Dashboard as DashboardT, type Expense } from 'shared';
 import { api } from '../api';
 import { dayDate, daysBetween, PayActions, plural, StatusPill, subtitle, sumByCurrency } from '../components/expense-bits';
@@ -80,6 +80,7 @@ function Headline({ d }: { d: DashboardT }) {
 
 /** The blue band: overdue bills pulled to the front, then the next ten days. */
 function BillRun({ d }: { d: DashboardT }) {
+  const navigate = useNavigate();
   const to = addDays(d.today, BAND_DAYS - 1);
   // Projected occurrences (a weekly bill shows on every day it falls), from the calendar feed.
   const events = useQuery({
@@ -90,7 +91,20 @@ function BillRun({ d }: { d: DashboardT }) {
   const due = (date: string) => (events.data ?? []).filter((ev) => ev.type === 'due' && ev.date === date);
 
   return (
-    <section aria-label={`Bills in the next ${BAND_DAYS} days`} className="-mx-2 flex flex-col gap-4 rounded-[24px] bg-blue p-4 sm:mx-0 lg:flex-row lg:gap-6 lg:rounded-[28px] lg:p-6">
+    <section
+      aria-label={`Bills in the next ${BAND_DAYS} days`}
+      // The whole band opens the calendar, on the day clicked if any; the bill chips inside are their own links to each expense.
+      onClick={(e) => {
+        const t = e.target as Element;
+        if (t.closest('a')) return;
+        const date = t.closest<HTMLElement>('[data-date]')?.dataset.date;
+        navigate(date ? `/calendar?date=${date}` : '/calendar');
+      }}
+      className="relative -mx-2 flex cursor-pointer flex-col gap-4 rounded-[24px] bg-blue p-4 sm:mx-0 lg:flex-row lg:gap-6 lg:rounded-[28px] lg:p-6"
+    >
+      <Link to="/calendar" className="sr-only rounded-full bg-on-blue-panel px-3 py-1.5 text-sm font-semibold text-ink focus:not-sr-only focus:absolute focus:top-3 focus:right-3 focus:z-10">
+        Open calendar
+      </Link>
       {d.pastDue.length > 0 && <Overdue items={d.pastDue} today={d.today} />}
       <ol className="-mx-4 flex min-w-0 flex-1 gap-2 overflow-x-auto px-4 lg:mx-0 lg:overflow-visible lg:px-0">
         {days.map((date, i) => {
@@ -99,7 +113,7 @@ function BillRun({ d }: { d: DashboardT }) {
           const weekday = new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' });
           const month = new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' });
           return (
-            <li key={date} className="flex w-[92px] shrink-0 flex-col gap-2 lg:w-auto lg:min-w-0 lg:flex-1">
+            <li key={date} data-date={date} className="flex w-[92px] shrink-0 flex-col gap-2 lg:w-auto lg:min-w-0 lg:flex-1">
               <div className={`rounded-xl px-2 py-1.5 lg:p-2 ${today ? 'bg-sun text-on-sun' : 'text-on-blue'}`}>
                 <div className={`text-xs font-semibold ${today ? '' : 'text-on-blue-muted'}`}>
                   {today ? 'Today' : day === 1 ? `${weekday}, ${month}` : weekday}

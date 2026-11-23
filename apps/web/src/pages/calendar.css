@@ -102,3 +102,9 @@
 .cal .cal-list-item:hover .text-base {
   text-decoration: underline;
 }
+
+/* The day picked on the dashboard's band (?date=). */
+.cal .cal-picked {
+  background: var(--color-blue-soft);
+  box-shadow: inset 0 0 0 2px var(--color-blue);
+}

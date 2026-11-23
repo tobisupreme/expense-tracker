@@ -7,7 +7,7 @@ import '@fullcalendar/react/themes/classic/theme.css';
 import './calendar.css';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { todayIn, type CalendarEvent } from 'shared';
 import { api } from '../api';
 import { useAuth } from '../auth';
@@ -68,6 +68,8 @@ export function CalendarPage() {
   const [currency, setCurrency] = useState('');
   const [showPaid, setShowPaid] = useState(true);
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
+  // ?date=YYYY-MM-DD (from the dashboard's band) opens on that day and marks it.
+  const picked = useSearchParams()[0].get('date')?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0];
 
   const events = useQuery({
     queryKey: ['calendar', range],
@@ -179,6 +181,7 @@ export function CalendarPage() {
             ref={cal}
             plugins={[dayGridPlugin, listPlugin, classicThemePlugin]}
             initialView={view}
+            initialDate={picked}
             timeZone="UTC" // events are calendar dates; UTC keeps them from shifting
             headerToolbar={false}
             height="auto"
@@ -195,7 +198,7 @@ export function CalendarPage() {
             dayHeaderClass="cal-dow"
             dayHeaderAlign="start"
             dayHeaderFormat={{ weekday: 'short' }}
-            dayCellClass="cal-day"
+            dayCellClass={(info) => (picked && info.date.toISOString().startsWith(picked) ? 'cal-day cal-picked' : 'cal-day')}
             dayCellTopClass="cal-top"
             dayCellTopInnerClass="cal-top-inner"
             listDayHeaderClass="cal-list-day"
