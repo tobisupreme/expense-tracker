@@ -55,3 +55,46 @@ body {
 @keyframes hide-fade-end {
   from { --fade-end: var(--fade-size); }
 }
+
+/* The quick-add bottom sheet (a modal <dialog>): pinned to the bottom, slides up, page dimmed behind. */
+@layer components {
+  .sheet {
+    margin: auto auto var(--keyboard-inset, 0px); /* lifted above the on-screen keyboard; see QuickAddSheet */
+    width: 100%;
+    max-width: 36rem;
+    max-height: calc(var(--visible-height, 100dvh) - 3rem);
+    padding: 0;
+    border-radius: 24px 24px 0 0;
+    background: var(--color-raised);
+    color: var(--color-ink);
+    overscroll-behavior: contain;
+    transition-property: translate, display, overlay;
+    transition-duration: 0.25s;
+    transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition-behavior: allow-discrete;
+
+    &::backdrop {
+      background-color: rgb(0 0 0 / 0);
+      overflow: hidden;
+      overscroll-behavior: contain;
+      transition-property: background-color, display, overlay;
+      transition-duration: 0.25s;
+      transition-behavior: allow-discrete;
+    }
+    &[open]::backdrop {
+      background-color: rgb(0 0 0 / 0.55);
+      @starting-style {
+        background-color: rgb(0 0 0 / 0);
+      }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 100%;
+      &[open] {
+        translate: 0 0;
+        @starting-style {
+          translate: 0 100%;
+        }
+      }
+    }
+  }
+}

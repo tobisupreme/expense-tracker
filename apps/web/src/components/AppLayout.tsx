@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth';
 import { ColorSchemeSwitcher } from './ColorSchemeSwitcher';
+import { QuickAddSheet } from './QuickAddSheet';
 import { Icon, type IconName } from './Icon';
 import { buttonClass } from './ui';
 import { VerifyBanner } from './VerifyBanner';
@@ -29,6 +30,11 @@ export function AppLayout() {
   ];
   const initials = (user?.name ?? '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   const focus = isFocusPage(pathname);
+  const quickAdd = useRef<HTMLDialogElement>(null);
+  const openQuickAdd = () => {
+    quickAdd.current?.showModal();
+    quickAdd.current?.querySelector('input')?.focus(); // straight to "What is it?"
+  };
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -99,9 +105,9 @@ export function AppLayout() {
           <div className="mx-auto flex max-w-xl items-center justify-around px-3 pt-2">
             <Tab to="/" end icon="house" label="Home" />
             <Tab to="/expenses" icon="list" label="Expenses" />
-            <Link to="/expenses/new" aria-label="Add expense" className="grid size-13 place-items-center rounded-full bg-blue text-on-blue">
+            <button type="button" onClick={openQuickAdd} aria-label="Add expense" aria-haspopup="dialog" className="grid size-13 place-items-center rounded-full bg-blue text-on-blue">
               <Icon name="plus" size={24} />
-            </Link>
+            </button>
             <Tab to="/calendar" icon="calendar" label="Calendar" />
             <Menu
               align="up"
@@ -123,6 +129,7 @@ export function AppLayout() {
           </div>
         </nav>
       )}
+      <QuickAddSheet ref={quickAdd} />
     </div>
   );
 }

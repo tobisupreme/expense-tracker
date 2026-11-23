@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
   addDays,
   advance,
@@ -17,8 +17,9 @@ import {
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { Icon } from '../components/Icon';
-import { Alert, Button, ChipGroup, Chevron, Field, SelectField } from '../components/ui';
-import { COMMON_CURRENCIES, lastCurrency, money, rememberCurrency, shortDate } from '../format';
+import { AmountInput } from '../components/AmountInput';
+import { Alert, Button, ChipGroup, Field, SelectField } from '../components/ui';
+import { dayDate, lastCurrency, money, rememberCurrency, shortDate } from '../format';
 import { useExpense, useInvalidateMoney, useTaxonomy, type Taxonomy } from '../queries';
 
 export function ExpenseFormPage() {
@@ -46,6 +47,9 @@ type FormState = {
   status: Expense['status'];
   notes: string;
 };
+
+/** What the quick-add sheet hands over when someone taps "More details". */
+export type Draft = Partial<Pick<FormState, 'name' | 'amount' | 'currency' | 'kind' | 'preset' | 'customCount' | 'customUnit' | 'nextDueDate' | 'oneOffMode'>>;
 
 /** The "How often?" chips. Quarterly and biannual schedules show as Custom (every 3 / 6 months). */
 type Often = 'one_off' | 'weekly' | 'monthly' | 'every2' | 'yearly' | 'custom';
@@ -86,7 +90,9 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
   const navigate = useNavigate();
   const invalidate = useInvalidateMoney();
   const today = todayIn(user!.timezone);
-  const [f, setF] = useState(() => initial(existing, today));
+  const { state } = useLocation();
+  const draft = existing ? undefined : (state as { draft?: Draft } | null)?.draft;
+  const [f, setF] = useState(() => ({ ...initial(existing, today), ...draft }));
   const [often, setOften] = useState<Often>(() => oftenOf(f));
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -242,33 +248,15 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
         </Question>
 
         <Question label="How much?" htmlFor={amountId} error={fields.amountMinor ?? fields.currency}>
-          <div className={`flex h-16 items-center gap-3 rounded-[14px] border bg-raised px-3 sm:h-[76px] sm:px-4 ${fields.amountMinor || fields.currency ? 'border-danger' : 'border-line'}`}>
-            <label className="relative flex h-9 shrink-0 items-center gap-1 rounded-[10px] bg-canvas pr-2 pl-2.5 text-[14px] font-semibold text-ink sm:h-[38px] sm:text-[15px]">
-              {currencySymbol(currency) && <span aria-hidden="true">{currencySymbol(currency)}</span>}
-              <input
-                aria-label="Currency"
-                list="currencies"
-                value={f.currency}
-                onChange={(e) => set('currency', e.target.value.toUpperCase())}
-                maxLength={3}
-                aria-invalid={!!fields.currency}
-                className="w-[3.9em] bg-transparent uppercase"
-              />
-              <Chevron className="pointer-events-none text-muted" />
-            </label>
-            <datalist id="currencies">{COMMON_CURRENCIES.map((c) => <option key={c} value={c} />)}</datalist>
-            <input
-              id={amountId}
-              inputMode="decimal"
-              required
-              value={f.amount}
-              onChange={(e) => set('amount', e.target.value)}
-              placeholder="0.00"
-              aria-invalid={!!fields.amountMinor}
-              aria-describedby={`${amountId}-msg`}
-              className="display h-full min-w-0 flex-1 bg-transparent text-[32px] tracking-[-0.02em] text-ink placeholder:text-muted sm:text-[40px]"
-            />
-          </div>
+          <AmountInput
+            id={amountId}
+            currency={f.currency}
+            amount={f.amount}
+            onCurrency={(v) => set('currency', v)}
+            onAmount={(v) => set('amount', v)}
+            amountError={!!fields.amountMinor}
+            currencyError={!!fields.currency}
+          />
         </Question>
 
         {(!existing || existing.kind === 'recurring') && (
@@ -509,18 +497,11 @@ const utc = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
 };
-/** "2026-12-03" → "Thu 3 Dec" */
-const dayDate = (iso: string) => utc(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const monthName = (iso: string) => utc(iso).toLocaleDateString(undefined, { month: 'long', timeZone: 'UTC' });
 const firstOfNextMonth = (iso: string) => {
   const [y, m] = iso.split('-').map(Number);
   return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
 };
-function currencySymbol(code: string) {
-  if (!isCurrency(code)) return '';
-  const sym = new Intl.NumberFormat(undefined, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value;
-  return sym && sym !== code ? sym : '';
-}
 
 /** Single-choice chips over a taxonomy, with "None" and "New …" that creates an item inline.
  * ponytail: window.prompt for the name; swap for an inline input if it feels too bare. */

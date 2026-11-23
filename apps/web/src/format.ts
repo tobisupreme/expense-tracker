@@ -1,4 +1,4 @@
-import { formatMoney } from 'shared';
+import { formatMoney, isCurrency } from 'shared';
 
 /** "₦450,000" for whole amounts, "$23.33" otherwise. */
 export const money = (amountMinor: number, currency: string) =>
@@ -13,6 +13,19 @@ export function longDate(iso: string): string {
 export function shortDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+/** "2026-12-03" → "Thu 3 Dec" */
+export function dayDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+/** "NGN" → "₦"; empty when the currency has no symbol of its own. */
+export function currencySymbol(code: string): string {
+  if (!isCurrency(code)) return '';
+  const sym = new Intl.NumberFormat(undefined, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value;
+  return sym && sym !== code ? sym : '';
 }
 
 export const COMMON_CURRENCIES = ['NGN', 'USD', 'EUR', 'GBP', 'GHS', 'KES', 'ZAR', 'CAD', 'AUD', 'INR', 'JPY'];
