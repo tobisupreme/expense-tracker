@@ -106,7 +106,7 @@ function BillRun({ d }: { d: DashboardT }) {
         Open calendar
       </Link>
       {d.pastDue.length > 0 && <Overdue items={d.pastDue} today={d.today} />}
-      <ol className="-mx-4 flex min-w-0 flex-1 gap-2 overflow-x-auto px-4 lg:mx-0 lg:overflow-visible lg:px-0">
+      <ol className="scroll-fade -mx-4 flex min-w-0 flex-1 gap-2 overflow-x-auto px-4 lg:mx-0 lg:overflow-visible lg:px-0">
         {days.map((date, i) => {
           const today = i === 0;
           const day = Number(date.slice(8));
@@ -124,9 +124,9 @@ function BillRun({ d }: { d: DashboardT }) {
                 <Link
                   key={ev.id}
                   to={`/expenses/${ev.expenseId}`}
-                  className="block rounded-[10px] bg-on-blue-panel p-2 transition hover:opacity-90 lg:px-2.5"
+                  className="block rounded-[10px] bg-on-blue-panel p-2 transition hover:opacity-90"
                 >
-                  <div className="line-clamp-2 text-xs font-semibold text-ink lg:text-[13px]">{ev.name}</div>
+                  <div className="line-clamp-2 text-xs font-semibold hyphens-auto text-ink lg:text-[13px]">{ev.name}</div>
                   <div className="truncate text-xs text-text lg:text-[13px]">{money(ev.amountMinor, ev.currency)}</div>
                 </Link>
               ))}
