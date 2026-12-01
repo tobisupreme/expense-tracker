@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type MouseEvent, type Ref } from 'react';
+import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { useNavigate } from 'react-router';
 import { isCurrency, parseAmount, PRESETS, type Expense } from 'shared';
 import { api, ApiError } from '../api';
@@ -20,25 +20,70 @@ type Often = keyof typeof OFTEN;
 
 const blank = () => ({ name: '', amount: '', currency: lastCurrency(), often: 'monthly' as Often, due: '' });
 const pill = 'relative inline-flex h-11 items-center gap-2 rounded-full bg-canvas px-4 text-[15px] font-semibold text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue';
-const closeSheet = (el: Element) => el.closest('dialog')?.close();
+
+export type QuickAddHandle = { open: () => void };
 
 /** Option D: add an expense from a short sheet (name, amount, how often, due date). "More details" opens the full form with what's typed so far.
- * The draft survives a dismiss, so an accidental tap outside loses nothing; it clears after a save. */
-export function QuickAddSheet({ ref }: { ref: Ref<HTMLDialogElement> }) {
+ * The draft survives a dismiss, so an accidental tap outside loses nothing; it clears after a save.
+ *
+ * The sheet sits in a vertical scroller with two snap points, closed (scrolled to the top, sheet below the screen) and
+ * open (scrolled to the end). Swiping it down is a native scroll, and every way of closing scrolls it away first and
+ * removes the dialog once it's off-screen, so it slides out in every browser. */
+export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
   const navigate = useNavigate();
   const invalidate = useInvalidateMoney();
-  const [d, setD] = useState(blank);
+  const [entry, setEntry] = useState(blank);
   const [error, setError] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(false);
-  const set = <K extends keyof typeof d>(k: K, v: (typeof d)[K]) => {
-    setD((s) => ({ ...s, [k]: v }));
+  const set = <Key extends keyof typeof entry>(key: Key, value: (typeof entry)[Key]) => {
+    setEntry((current) => ({ ...current, [key]: value }));
     setError(null); // errors describe the last attempt; editing starts a new one
   };
   const fields = error?.fields ?? {};
   const nameId = useId();
   const amountId = useId();
   const titleId = useId();
-  const often = OFTEN[d.often].draft as Draft;
+  const often = OFTEN[entry.often].draft as Draft;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLFormElement>(null);
+  const fullyOpen = useRef(false); // seen fully open since showModal(), so "off-screen" now means closed
+
+  const slideOpen = () => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); // smooth unless reduced motion (CSS)
+  const slideClosed = () => scroller.current?.scrollTo({ top: 0 });
+
+  useImperativeHandle(ref, () => ({
+    open() {
+      const sheet = dialog.current!;
+      sheet.showModal();
+      scroller.current!.scrollTo({ top: 0, behavior: 'instant' }); // start off-screen so it slides in
+      sheet.querySelector('input')?.focus({ preventScroll: true }); // in the tap's handler, so phones raise the keyboard
+      requestAnimationFrame(() => requestAnimationFrame(slideOpen)); // let the jump commit first
+    },
+  }));
+
+  // Close the dialog once the sheet has left the screen, however it got there (swipe, ✕, Escape, tap outside, save).
+  useEffect(() => {
+    const io = new IntersectionObserver(
+      (entries) => {
+        const ratio = entries.at(-1)!.intersectionRatio;
+        if (ratio > 0.98) fullyOpen.current = true;
+        else if (ratio < 0.02 && fullyOpen.current) {
+          fullyOpen.current = false;
+          dialog.current?.close();
+        }
+      },
+      { root: dialog.current, threshold: [0.02, 0.98] },
+    );
+    io.observe(panel.current!);
+    return () => io.disconnect();
+  }, []);
+
+  // Dim the page in step with how far the sheet is open (a scroll-driven animation could do this; one path is simpler).
+  const onScroll = () => {
+    const panelHeight = panel.current!.offsetHeight;
+    if (panelHeight) dialog.current!.style.setProperty('--sheet-open', String(Math.min(1, scroller.current!.scrollTop / panelHeight)));
+  };
 
   // Keep the sheet above the on-screen keyboard. Firefox on Android shrinks only the visual viewport and leaves the
   // bottom-pinned sheet under the keyboard, so measure what's hidden below the visible area and lift the sheet by that.
@@ -49,7 +94,6 @@ export function QuickAddSheet({ ref }: { ref: Ref<HTMLDialogElement> }) {
     const root = document.documentElement.style;
     const update = () => {
       root.setProperty('--keyboard-inset', `${Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))}px`);
-      root.setProperty('--visible-height', `${Math.round(vv.height)}px`);
     };
     update();
     vv.addEventListener('resize', update);
@@ -62,13 +106,12 @@ export function QuickAddSheet({ ref }: { ref: Ref<HTMLDialogElement> }) {
 
   const submit = async (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
-    const form = ev.currentTarget;
-    const currency = d.currency.trim().toUpperCase();
-    const amountMinor = isCurrency(currency) ? parseAmount(d.amount, currency) : null;
-    if (!d.name.trim() || !amountMinor) {
+    const currency = entry.currency.trim().toUpperCase();
+    const amountMinor = isCurrency(currency) ? parseAmount(entry.amount, currency) : null;
+    if (!entry.name.trim() || !amountMinor) {
       return setError(
         new ApiError(400, '', {
-          ...(!d.name.trim() && { name: 'Name is required' }),
+          ...(!entry.name.trim() && { name: 'Name is required' }),
           ...(!amountMinor && (isCurrency(currency) ? { amountMinor: 'Enter a valid amount' } : { currency: 'Unknown currency code' })),
         }),
       );
@@ -79,12 +122,12 @@ export function QuickAddSheet({ ref }: { ref: Ref<HTMLDialogElement> }) {
     try {
       const saved = await api<Expense>('/expenses', {
         method: 'POST',
-        body: { kind: often.kind, name: d.name, amountMinor, currency, nextDueDate: d.due || null, ...(schedule && { schedule }) },
+        body: { kind: often.kind, name: entry.name, amountMinor, currency, nextDueDate: entry.due || null, ...(schedule && { schedule }) },
       });
       rememberCurrency(currency);
       await invalidate();
-      setD(blank());
-      closeSheet(form);
+      setEntry(blank());
+      slideClosed();
       navigate(`/expenses/${saved.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError(0, 'Network error'));
@@ -93,30 +136,36 @@ export function QuickAddSheet({ ref }: { ref: Ref<HTMLDialogElement> }) {
     }
   };
 
-  const moreDetails = (ev: MouseEvent<HTMLButtonElement>) => {
-    const draft: Draft = { name: d.name, amount: d.amount, currency: d.currency, ...often, nextDueDate: d.due, oneOffMode: d.due ? 'due' : 'none' };
-    closeSheet(ev.currentTarget);
-    setD(blank());
+  const moreDetails = () => {
+    const draft: Draft = { name: entry.name, amount: entry.amount, currency: entry.currency, ...often, nextDueDate: entry.due, oneOffMode: entry.due ? 'due' : 'none' };
+    slideClosed();
+    setEntry(blank());
     setError(null);
     navigate('/expenses/new', { state: { draft } });
-  };
-
-  // closedby="any" gives tap-outside-to-close; Safari doesn't support it yet, so check the click position there.
-  const lightDismiss = (ev: MouseEvent<HTMLDialogElement>) => {
-    if ('closedBy' in HTMLDialogElement.prototype || ev.target !== ev.currentTarget) return;
-    const r = ev.currentTarget.getBoundingClientRect();
-    if (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right) ev.currentTarget.close();
   };
 
   const message = (key: string) => fields[key] && <p className="mt-1.5 text-sm text-danger-text">{fields[key]}</p>;
 
   return (
-    <dialog ref={ref} aria-labelledby={titleId} onClick={lightDismiss} {...({ closedby: 'any' } as Record<string, string>)} className="sheet">
-      <form onSubmit={submit} noValidate className="flex flex-col gap-5 px-5 pt-2 pb-[max(1.75rem,env(safe-area-inset-bottom))]">
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      className="sheet"
+      onClick={(event) => !panel.current!.contains(event.target as Node) && slideClosed()} // tap on the dimmed page
+      onCancel={(event) => {
+        // Escape: slide out instead of vanishing. (Repeated presses can arrive uncancelable; then it just closes.)
+        if (event.cancelable) {
+          event.preventDefault();
+          slideClosed();
+        }
+      }}
+    >
+      <div ref={scroller} onScroll={onScroll} className="sheet-scroller">
+      <form ref={panel} onSubmit={submit} noValidate className="sheet-panel flex flex-col gap-5 px-5 pt-2 pb-[max(1.75rem,env(safe-area-inset-bottom))]">
         <div aria-hidden="true" className="mx-auto h-1.5 w-10 rounded-full bg-muted/45" />
         <div className="flex items-center justify-between">
           <h2 id={titleId} className="display text-2xl tracking-[-0.02em]">New expense</h2>
-          <button type="button" aria-label="Close" onClick={(e) => closeSheet(e.currentTarget)} className="-m-2 p-2 text-ink">
+          <button type="button" aria-label="Close" onClick={slideClosed} className="-m-2 p-2 text-ink">
             <Icon name="x" size={22} />
           </button>
         </div>
@@ -127,8 +176,8 @@ export function QuickAddSheet({ ref }: { ref: Ref<HTMLDialogElement> }) {
           <label htmlFor={nameId} className="mb-2.5 block text-base font-semibold text-ink">What is it?</label>
           <input
             id={nameId}
-            value={d.name}
-            onChange={(e) => set('name', e.target.value)}
+            value={entry.name}
+            onChange={(event) => set('name', event.target.value)}
             placeholder="Rent"
             aria-invalid={!!fields.name}
             className="block h-13 w-full rounded-[14px] border border-line bg-raised px-4 text-[17px] font-medium text-ink placeholder:text-muted aria-invalid:border-danger"
@@ -141,10 +190,10 @@ export function QuickAddSheet({ ref }: { ref: Ref<HTMLDialogElement> }) {
           <AmountInput
             compact
             id={amountId}
-            currency={d.currency}
-            amount={d.amount}
-            onCurrency={(v) => set('currency', v)}
-            onAmount={(v) => set('amount', v)}
+            currency={entry.currency}
+            amount={entry.amount}
+            onCurrency={(currency) => set('currency', currency)}
+            onAmount={(amount) => set('amount', amount)}
             amountError={!!fields.amountMinor}
             currencyError={!!fields.currency}
           />
@@ -154,23 +203,23 @@ export function QuickAddSheet({ ref }: { ref: Ref<HTMLDialogElement> }) {
         <div className="flex flex-wrap gap-2">
           <label className={pill}>
             <Icon name="repeat" size={17} />
-            {OFTEN[d.often].label}
+            {OFTEN[entry.often].label}
             <Chevron className="text-muted" />
-            <select aria-label="How often?" value={d.often} onChange={(e) => set('often', e.target.value as Often)} className="absolute inset-0 cursor-pointer opacity-0">
-              {Object.entries(OFTEN).map(([k, o]) => <option key={k} value={k}>{o.label}</option>)}
+            <select aria-label="How often?" value={entry.often} onChange={(event) => set('often', event.target.value as Often)} className="absolute inset-0 cursor-pointer opacity-0">
+              {Object.entries(OFTEN).map(([key, option]) => <option key={key} value={key}>{option.label}</option>)}
             </select>
           </label>
           <label className={pill}>
             <Icon name="calendar" size={17} />
-            {d.due ? `Due ${dayDate(d.due)}` : 'Due date'}
+            {entry.due ? `Due ${dayDate(entry.due)}` : 'Due date'}
             <Chevron className="text-muted" />
             <input
               type="date"
               aria-label="Due date"
-              value={d.due}
-              onChange={(e) => set('due', e.target.value)}
-              onClick={(e) => {
-                try { e.currentTarget.showPicker(); } catch { /* the input still works by keyboard */ }
+              value={entry.due}
+              onChange={(event) => set('due', event.target.value)}
+              onClick={(event) => {
+                try { event.currentTarget.showPicker(); } catch { /* the input still works by keyboard */ }
               }}
               className="absolute inset-0 cursor-pointer opacity-0"
             />
@@ -183,6 +232,7 @@ export function QuickAddSheet({ ref }: { ref: Ref<HTMLDialogElement> }) {
           <Button type="submit" disabled={pending} className="h-12 flex-1 text-base">{pending ? 'Saving…' : 'Add expense'}</Button>
         </div>
       </form>
+      </div>
     </dialog>
   );
 }

@@ -33,20 +33,20 @@ export function AmountInput({
           aria-label="Currency"
           list={listId}
           value={currency}
-          onChange={(e) => onCurrency(e.target.value.toUpperCase())}
+          onChange={(event) => onCurrency(event.target.value.toUpperCase())}
           maxLength={3}
           aria-invalid={currencyError}
           className="w-[3.9em] bg-transparent uppercase focus-visible:outline-none"
         />
         <Chevron className="pointer-events-none text-muted" />
       </label>
-      <datalist id={listId}>{COMMON_CURRENCIES.map((c) => <option key={c} value={c} />)}</datalist>
+      <datalist id={listId}>{COMMON_CURRENCIES.map((code) => <option key={code} value={code} />)}</datalist>
       <input
         id={id}
         inputMode="decimal"
         required
         value={amount}
-        onChange={(e) => onAmount(e.target.value)}
+        onChange={(event) => onAmount(event.target.value)}
         placeholder="0.00"
         aria-invalid={amountError}
         aria-describedby={`${id}-msg`}

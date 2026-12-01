@@ -56,45 +56,60 @@ body {
   from { --fade-end: var(--fade-size); }
 }
 
-/* The quick-add bottom sheet (a modal <dialog>): pinned to the bottom, slides up, page dimmed behind. */
+/* The quick-add bottom sheet (see QuickAddSheet): a modal <dialog> filling the screen above any on-screen keyboard,
+   holding a vertical scroller with two snap points, closed (top) and open (end). The page dims as the sheet rises. */
 @layer components {
   .sheet {
-    margin: auto auto var(--keyboard-inset, 0px); /* lifted above the on-screen keyboard; see QuickAddSheet */
-    width: 100%;
-    max-width: 36rem;
-    max-height: calc(var(--visible-height, 100dvh) - 3rem);
+    inset: 0 0 var(--keyboard-inset, 0px); /* lifted above the on-screen keyboard */
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
     padding: 0;
-    border-radius: 24px 24px 0 0;
-    background: var(--color-raised);
-    color: var(--color-ink);
+    border: 0;
+    overflow: hidden;
     overscroll-behavior: contain;
-    transition-property: translate, display, overlay;
-    transition-duration: 0.25s;
-    transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
-    transition-behavior: allow-discrete;
+    color: var(--color-ink);
+    background: rgb(0 0 0 / calc(var(--sheet-open, 0) * 0.55));
 
     &::backdrop {
-      background-color: rgb(0 0 0 / 0);
+      background: transparent;
       overflow: hidden;
       overscroll-behavior: contain;
-      transition-property: background-color, display, overlay;
-      transition-duration: 0.25s;
-      transition-behavior: allow-discrete;
     }
-    &[open]::backdrop {
-      background-color: rgb(0 0 0 / 0.55);
-      @starting-style {
-        background-color: rgb(0 0 0 / 0);
-      }
+  }
+  .sheet-scroller {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow-y: scroll;
+    overscroll-behavior: none;
+    scrollbar-width: none;
+    scroll-snap-type: y mandatory;
+
+    /* The empty screen-high space above the sheet: scrolled to it, the sheet is closed. */
+    &::before {
+      content: '';
+      flex: none;
+      height: 100%;
+      scroll-snap-align: start;
     }
-    @media (prefers-reduced-motion: no-preference) {
-      translate: 0 100%;
-      &[open] {
-        translate: 0 0;
-        @starting-style {
-          translate: 0 100%;
-        }
-      }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .sheet-scroller {
+      scroll-behavior: smooth;
     }
+  }
+  .sheet-panel {
+    flex: none;
+    width: 100%;
+    max-width: 36rem;
+    max-height: calc(100% - 3rem);
+    margin-inline: auto;
+    overflow-y: auto;
+    scroll-snap-align: end;
+    border-radius: 24px 24px 0 0;
+    background: var(--color-raised);
   }
 }
