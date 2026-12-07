@@ -184,13 +184,13 @@ export function Segmented<T extends string>({
   value,
   onChange,
   className = '',
-}: {
+}: Readonly<{
   label: string;
   options: { value: T; label: ReactNode }[];
   value: T;
   onChange: (v: T) => void;
   className?: string;
-}) {
+}>) {
   const name = useId();
   return (
     <div role="radiogroup" aria-label={label} className={`inline-flex rounded-full bg-canvas p-1 ${className}`}>
