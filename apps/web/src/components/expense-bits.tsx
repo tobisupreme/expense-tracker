@@ -74,7 +74,8 @@ export function summarySentence({
     return due ? `Repeats ${every} from ${dayDate(due)}. ${remind(due)}` : `Repeats ${every}. No reminders until it has a due date.`;
   }
   if (paidOn) {
-    return `Paid once, ${paidOn === today ? 'today' : `on ${dayDate(paidOn)}`}. It counts towards ${monthName(paidOn)}’s spending and won’t send any reminders.`;
+    const when = paidOn === today ? 'today' : `on ${dayDate(paidOn)}`;
+    return `Paid once, ${when}. It counts towards ${monthName(paidOn)}’s spending and won’t send any reminders.`;
   }
   return due ? `Due once, on ${dayDate(due)}. ${remind(due)}` : 'Once, with no due date yet, so no reminders until it has one.';
 }

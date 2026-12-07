@@ -217,7 +217,7 @@ function DashboardDefault() {
           ]}
         />
       </div>
-      {saved && <span role="status" className={`${statusOk} self-end pb-2`}>Saved</span>}
+      {saved && <output className={`${statusOk} self-end pb-2`}>Saved</output>}
       {error && <span className={`${statusErr} self-end pb-2`}>{error.message}</span>}
     </div>
   );

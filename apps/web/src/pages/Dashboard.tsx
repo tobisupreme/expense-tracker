@@ -31,7 +31,10 @@ export function Dashboard() {
   const [range, setRange] = useState<DashboardRange>();
   const dash = useQuery({
     queryKey: ['dashboard', range ?? 'default'],
-    queryFn: () => api<DashboardT>(`/dashboard?weekStart=${WEEK_START}${range ? `&range=${range}` : ''}`),
+    queryFn: () => {
+      const params = new URLSearchParams({ weekStart: String(WEEK_START), ...(range && { range }) });
+      return api<DashboardT>(`/dashboard?${params}`);
+    },
     placeholderData: keepPreviousData, // keep the page while a new range loads
   });
   if (dash.isPending) return <p className="text-muted">Loading…</p>;
@@ -196,7 +199,7 @@ const late = (e: Expense, today: string) => {
   return `${plural(n, 'day')} late${missed}`;
 };
 
-function ToPay({ d, items, onRange }: { d: DashboardT; items: Expense[]; onRange: (range: DashboardRange) => void }) {
+function ToPay({ d, items, onRange }: Readonly<{ d: DashboardT; items: Expense[]; onRange: (range: DashboardRange) => void }>) {
   const until = d.range === 'two_weeks' ? ` · to ${dayDate(d.periodEnd, d.today)}` : '';
   return (
     <section aria-labelledby="to-pay">
@@ -248,7 +251,7 @@ function ToPay({ d, items, onRange }: { d: DashboardT; items: Expense[]; onRange
 }
 
 /** What's been paid since the period started, bills and one-offs alike. */
-function Spent({ d }: { d: DashboardT }) {
+function Spent({ d }: Readonly<{ d: DashboardT }>) {
   return (
     <section aria-labelledby="spent">
       <h2 id="spent" className="display text-xl lg:text-[22px]">Spent {THIS[d.range]}</h2>

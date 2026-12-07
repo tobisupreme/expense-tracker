@@ -204,7 +204,9 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
     categoryName ? ['Category', categoryName] : null,
     preview.length ? ['After that', preview.map(shortDate).join(', ')] : null,
   ].filter((x): x is string[] => !!x);
-  const submitLabel = pending ? 'Saving…' : existing ? 'Save changes' : loggedPaidOn ? 'Log expense' : 'Add expense';
+  const newLabel = loggedPaidOn ? 'Log expense' : 'Add expense';
+  const idleLabel = existing ? 'Save changes' : newLabel;
+  const submitLabel = pending ? 'Saving…' : idleLabel;
   const onBlueButton = 'inline-flex w-full items-center justify-center rounded-full bg-on-blue-panel font-bold text-ink transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60';
   const backTo = existing ? `/expenses/${existing.id}` : '/expenses';
 
@@ -225,6 +227,52 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
       hint={recurring && schedule.unit === 'month' && f.nextDueDate ? 'Monthly bills repeat on the same day each month. On short months we use the last day.' : undefined}
     />
   );
+
+  /** "When is it due?", or for a new one-off "Has it been paid?", or a paid one-off's date. */
+  const whenSection = () => {
+    if (recurring) return dueQuestion('When is it next due?');
+    if (paidOneOff) {
+      return (
+        <div>
+          <p className="text-base font-semibold text-ink sm:text-[17px]">Paid on</p>
+          <p className="mt-2 text-[17px] text-ink">{lastPaidOn && dayDate(lastPaidOn)}</p>
+          <p className="mt-1 text-sm text-muted">Undo the payment in its history to change this.</p>
+        </div>
+      );
+    }
+    if (existing) return dueQuestion('When is it due?');
+    return (
+      <div>
+        <ChipGroup
+          legend="Has it been paid?"
+          value={f.oneOffMode}
+          onChange={(v) => set('oneOffMode', v)}
+          options={[
+            { value: 'due', label: 'Not yet, it’s due on a date' },
+            { value: 'paid', label: 'Already paid' },
+            { value: 'none', label: 'Not sure when yet' },
+          ]}
+        />
+        <div className="mt-4">
+          {f.oneOffMode === 'due' && dueQuestion('Due on', true)}
+          {f.oneOffMode === 'paid' && (
+            <DateQuestion
+              small
+              legend="Paid on"
+              label="Paid on"
+              value={f.paidOn}
+              onChange={(v) => set('paidOn', v)}
+              error={fields.paidOn}
+              presets={[
+                { key: 'today', label: 'Today', date: today },
+                { key: 'yesterday', label: 'Yesterday', date: addDays(today, -1) },
+              ]}
+            />
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-10 [&_fieldset]:min-w-0 [&_fieldset>div]:relative lg:grid-cols-[minmax(0,780px)_minmax(20rem,492px)] lg:justify-between lg:gap-12">
@@ -281,13 +329,13 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
             ]}
           />
           {existing && f.kind !== existing.kind && (
-            <p role="status" className="mt-3 rounded-2xl bg-blue-soft px-4 py-3 text-[15px] text-blue-text">
+            <output className="mt-3 block rounded-2xl bg-blue-soft px-4 py-3 text-[15px] text-blue-text">
               {existing.kind === 'recurring'
                 ? `Was ${describeSchedule(existing.schedule!.unit, existing.schedule!.count).toLowerCase()}. Saving as one-off drops the schedule.`
                 : 'Saving as repeating turns it back into a bill with a schedule.'}
               {history.data?.length ? ` Your ${plural(history.data.length, 'past payment')} stay in its history.` : ''}
               {paidOneOff && f.kind === 'recurring' ? ' It will be unpaid again: pick when it’s next due.' : ''}
-            </p>
+            </output>
           )}
         </div>
 
@@ -320,47 +368,7 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
           </div>
         )}
 
-        {recurring ? (
-          dueQuestion('When is it next due?')
-        ) : paidOneOff ? (
-          <div>
-            <p className="text-base font-semibold text-ink sm:text-[17px]">Paid on</p>
-            <p className="mt-2 text-[17px] text-ink">{lastPaidOn && dayDate(lastPaidOn)}</p>
-            <p className="mt-1 text-sm text-muted">Undo the payment in its history to change this.</p>
-          </div>
-        ) : existing ? (
-          dueQuestion('When is it due?')
-        ) : (
-          <div>
-            <ChipGroup
-              legend="Has it been paid?"
-              value={f.oneOffMode}
-              onChange={(v) => set('oneOffMode', v)}
-              options={[
-                { value: 'due', label: 'Not yet, it’s due on a date' },
-                { value: 'paid', label: 'Already paid' },
-                { value: 'none', label: 'Not sure when yet' },
-              ]}
-            />
-            <div className="mt-4">
-              {f.oneOffMode === 'due' && dueQuestion('Due on', true)}
-              {f.oneOffMode === 'paid' && (
-                <DateQuestion
-                  small
-                  legend="Paid on"
-                  label="Paid on"
-                  value={f.paidOn}
-                  onChange={(v) => set('paidOn', v)}
-                  error={fields.paidOn}
-                  presets={[
-                    { key: 'today', label: 'Today', date: today },
-                    { key: 'yesterday', label: 'Yesterday', date: addDays(today, -1) },
-                  ]}
-                />
-              )}
-            </div>
-          </div>
-        )}
+        {whenSection()}
 
         <TaxonomyChips kind="categories" legend="Category" value={f.categoryId} onChange={(v) => set('categoryId', v)} error={fields.categoryId} />
 

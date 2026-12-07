@@ -64,6 +64,7 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
   const oneOff = entry.kind === 'one_off';
   const paidOn = oneOff && entry.oneOff === 'paid' ? entry.paidOn || today : '';
   const due = oneOff && entry.oneOff !== 'due' ? '' : entry.due;
+  const idleLabel = paidOn ? 'Log expense' : 'Add expense';
   const schedule = often.preset === 'custom' ? { unit: 'month' as const, count: 2 } : { unit: PRESETS[often.preset!].unit, count: PRESETS[often.preset!].count };
   const dialog = useRef<HTMLDialogElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -273,7 +274,7 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
 
         <div className="flex gap-2.5">
           <Button type="button" variant="secondary" onClick={moreDetails} className="h-12 flex-1 text-base">More details</Button>
-          <Button type="submit" disabled={pending} className="h-12 flex-1 text-base">{pending ? 'Saving…' : paidOn ? 'Log expense' : 'Add expense'}</Button>
+          <Button type="submit" disabled={pending} className="h-12 flex-1 text-base">{pending ? 'Saving…' : idleLabel}</Button>
         </div>
       </form>
       </div>
@@ -282,7 +283,7 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
 }
 
 /** A pill that opens the native date picker. */
-function DatePill({ label, text, value, max, onChange }: { label: string; text: string; value: string; max?: string; onChange: (value: string) => void }) {
+function DatePill({ label, text, value, max, onChange }: Readonly<{ label: string; text: string; value: string; max?: string; onChange: (value: string) => void }>) {
   return (
     <label className={pill}>
       <Icon name="calendar" size={17} />
