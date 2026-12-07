@@ -1,5 +1,7 @@
 # Build from the repo root:  docker build -f apps/api/Dockerfile -t expense-api .
 FROM node:24-slim AS build
+# Prisma picks its engine binaries by the system's OpenSSL version, here and at runtime: both stages need it.
+RUN apt-get update -y && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
 WORKDIR /repo
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
@@ -14,6 +16,7 @@ RUN pnpm --filter shared build && pnpm --filter api build \
 
 # slim (glibc), not alpine: argon2 and Prisma ship prebuilt glibc binaries
 FROM node:24-slim
+RUN apt-get update -y && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out .
