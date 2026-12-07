@@ -4,6 +4,7 @@ import {
   addDays,
   advance,
   annualEquivalent,
+  describeSchedule,
   isCurrency,
   parseAmount,
   presetOf,
@@ -18,9 +19,10 @@ import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { Icon } from '../components/Icon';
 import { AmountInput } from '../components/AmountInput';
-import { Alert, Button, ChipGroup, Field, SelectField } from '../components/ui';
+import { monthName, perText, plural, summarySentence } from '../components/expense-bits';
+import { Alert, Button, ChipGroup, Field, Segmented, SelectField } from '../components/ui';
 import { dayDate, lastCurrency, money, rememberCurrency, shortDate } from '../format';
-import { useExpense, useInvalidateMoney, useTaxonomy, type Taxonomy } from '../queries';
+import { useExpense, useInvalidateMoney, usePayments, useTaxonomy, type Taxonomy } from '../queries';
 
 export function ExpenseFormPage() {
   const { id } = useParams();
@@ -49,10 +51,10 @@ type FormState = {
 };
 
 /** What the quick-add sheet hands over when someone taps "More details". */
-export type Draft = Partial<Pick<FormState, 'name' | 'amount' | 'currency' | 'kind' | 'preset' | 'customCount' | 'customUnit' | 'nextDueDate' | 'oneOffMode'>>;
+export type Draft = Partial<Pick<FormState, 'name' | 'amount' | 'currency' | 'kind' | 'preset' | 'customCount' | 'customUnit' | 'nextDueDate' | 'oneOffMode' | 'paidOn'>>;
 
 /** The "How often?" chips. Quarterly and biannual schedules show as Custom (every 3 / 6 months). */
-type Often = 'one_off' | 'weekly' | 'monthly' | 'every2' | 'yearly' | 'custom';
+type Often = 'weekly' | 'monthly' | 'every2' | 'yearly' | 'custom';
 const CHIP_PRESETS: PresetKey[] = ['weekly', 'monthly', 'yearly'];
 
 function initial(e: Expense | undefined, today: string): FormState {
@@ -78,7 +80,6 @@ function initial(e: Expense | undefined, today: string): FormState {
 }
 
 function oftenOf(f: FormState): Often {
-  if (f.kind === 'one_off') return 'one_off';
   if (f.preset !== 'custom') return f.preset as Often;
   return f.customUnit === 'month' && f.customCount === '2' ? 'every2' : 'custom';
 }
@@ -102,6 +103,10 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
   const categories = useTaxonomy('categories');
   const nameId = useId();
   const amountId = useId();
+  // Edit only: the payment history behind the "switching kind" note and a paid one-off's date.
+  const history = usePayments({ expenseId: existing?.id }, !!existing);
+  const lastPaidOn = history.data?.[0]?.paidOn ?? existing?.settledAt?.slice(0, 10);
+  const paidOneOff = existing?.kind === 'one_off' && !!existing.settledAt;
 
   const schedule =
     f.preset === 'custom'
@@ -109,12 +114,14 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
       : { unit: PRESETS[f.preset].unit, count: PRESETS[f.preset].count };
   const preview = f.kind === 'recurring' && f.nextDueDate ? nextDates(f.nextDueDate, schedule) : [];
 
+  const chooseKind = (kind: FormState['kind']) =>
+    // A paid one-off's old due date is spent: turning it into a repeating bill asks for the next one.
+    setF((s) => ({ ...s, kind, ...(paidOneOff && kind === 'recurring' && { nextDueDate: '' }) }));
+
   const chooseOften = (o: Often) => {
     setOften(o);
-    if (o === 'one_off') return set('kind', 'one_off');
     setF((s) => ({
       ...s,
-      kind: 'recurring',
       ...(o === 'every2' ? { preset: 'custom', customCount: '2', customUnit: 'month' } : o === 'custom' ? { preset: 'custom' } : { preset: o }),
     }));
   };
@@ -138,7 +145,12 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
       notes: f.notes || null,
     };
     const body = existing
-      ? { ...common, nextDueDate: f.nextDueDate || null, ...(existing.kind === 'recurring' && { schedule }) }
+      ? {
+          ...common,
+          ...(f.kind !== existing.kind && { kind: f.kind }),
+          ...(f.kind === 'recurring' && { schedule }),
+          ...(!(paidOneOff && f.kind === 'one_off') && { nextDueDate: f.nextDueDate || null }),
+        }
       : f.kind === 'recurring'
         ? { ...common, kind: 'recurring', schedule, nextDueDate: f.nextDueDate || null }
         : {
@@ -170,30 +182,29 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
   const currency = f.currency.trim().toUpperCase();
   const amountMinor = isCurrency(currency) ? parseAmount(f.amount, currency) : null;
   const recurring = f.kind === 'recurring';
-  const per = recurring ? (schedule.count === 1 ? `a ${schedule.unit}` : `every ${schedule.count} ${schedule.unit}s`) : null;
-  const remind = (due: string) => {
-    if (f.status !== 'active') return `It’s ${f.status}, so no reminders.`;
-    if (due < today) return 'That date has passed, so it will show as overdue until you mark it paid.';
-    const r = addDays(due, -user!.leadDays);
-    return r <= today ? 'We’ll remind you today.' : `We’ll remind you on ${dayDate(r)}.`;
-  };
-  const sentence = recurring
-    ? f.nextDueDate
-      ? `Repeats ${schedule.count === 1 ? `every ${schedule.unit}` : per} from ${dayDate(f.nextDueDate)}. ${remind(f.nextDueDate)}`
-      : `Repeats ${schedule.count === 1 ? `every ${schedule.unit}` : per}. No reminders until it has a due date.`
-    : !existing && f.oneOffMode === 'paid'
-      ? `Logged as paid ${f.paidOn === today ? 'today' : `on ${dayDate(f.paidOn)}`}. It counts towards ${monthName(f.paidOn)}’s spending and won’t send any reminders.`
-      : (existing || f.oneOffMode === 'due') && f.nextDueDate
-        ? `Due on ${dayDate(f.nextDueDate)}. ${remind(f.nextDueDate)}`
-        : 'No due date yet, so no reminders until it has one.';
+  const per = recurring ? perText(schedule) : 'once';
+  const loggedPaidOn = !existing && !recurring && f.oneOffMode === 'paid' ? f.paidOn : '';
+  const sentence =
+    paidOneOff && !recurring
+      ? `Paid once, on ${dayDate(lastPaidOn!)}. It won’t send any reminders.`
+      : summarySentence({
+          kind: f.kind,
+          schedule,
+          due: !existing && !recurring && f.oneOffMode !== 'due' ? '' : f.nextDueDate,
+          paidOn: loggedPaidOn,
+          status: f.status,
+          today,
+          leadDays: user!.leadDays,
+        });
   const amountText = amountMinor ? money(amountMinor, currency) : money(0, isCurrency(currency) ? currency : 'NGN');
   const categoryName = categories.data?.find((c) => c.id === f.categoryId)?.name;
   const facts = [
     recurring && amountMinor ? ['A year', money(annualEquivalent(amountMinor, schedule.unit, schedule.count), currency)] : null,
+    loggedPaidOn ? ['Counts towards', monthName(loggedPaidOn)] : null,
     categoryName ? ['Category', categoryName] : null,
     preview.length ? ['After that', preview.map(shortDate).join(', ')] : null,
   ].filter((x): x is string[] => !!x);
-  const submitLabel = pending ? 'Saving…' : existing ? 'Save changes' : 'Add expense';
+  const submitLabel = pending ? 'Saving…' : existing ? 'Save changes' : loggedPaidOn ? 'Log expense' : 'Add expense';
   const onBlueButton = 'inline-flex w-full items-center justify-center rounded-full bg-on-blue-panel font-bold text-ink transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60';
   const backTo = existing ? `/expenses/${existing.id}` : '/expenses';
 
@@ -259,14 +270,34 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
           />
         </Question>
 
-        {(!existing || existing.kind === 'recurring') && (
+        <div>
+          <Segmented
+            label="Does it repeat?"
+            value={f.kind}
+            onChange={chooseKind}
+            options={[
+              { value: 'recurring', label: 'Repeats' },
+              { value: 'one_off', label: 'One-off' },
+            ]}
+          />
+          {existing && f.kind !== existing.kind && (
+            <p role="status" className="mt-3 rounded-2xl bg-blue-soft px-4 py-3 text-[15px] text-blue-text">
+              {existing.kind === 'recurring'
+                ? `Was ${describeSchedule(existing.schedule!.unit, existing.schedule!.count).toLowerCase()}. Saving as one-off drops the schedule.`
+                : 'Saving as repeating turns it back into a bill with a schedule.'}
+              {history.data?.length ? ` Your ${plural(history.data.length, 'past payment')} stay in its history.` : ''}
+              {paidOneOff && f.kind === 'recurring' ? ' It will be unpaid again: pick when it’s next due.' : ''}
+            </p>
+          )}
+        </div>
+
+        {recurring && (
           <div>
             <ChipGroup
               legend="How often?"
               value={often}
               onChange={chooseOften}
               options={[
-                ...(existing ? [] : [{ value: 'one_off' as Often, label: 'One-off' }]),
                 { value: 'weekly', label: 'Weekly' },
                 { value: 'monthly', label: 'Monthly' },
                 { value: 'every2', label: 'Every 2 months' },
@@ -291,6 +322,12 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
 
         {recurring ? (
           dueQuestion('When is it next due?')
+        ) : paidOneOff ? (
+          <div>
+            <p className="text-base font-semibold text-ink sm:text-[17px]">Paid on</p>
+            <p className="mt-2 text-[17px] text-ink">{lastPaidOn && dayDate(lastPaidOn)}</p>
+            <p className="mt-1 text-sm text-muted">Undo the payment in its history to change this.</p>
+          </div>
         ) : existing ? (
           dueQuestion('When is it due?')
         ) : (
@@ -497,7 +534,6 @@ const utc = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
 };
-const monthName = (iso: string) => utc(iso).toLocaleDateString(undefined, { month: 'long', timeZone: 'UTC' });
 const firstOfNextMonth = (iso: string) => {
   const [y, m] = iso.split('-').map(Number);
   return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;

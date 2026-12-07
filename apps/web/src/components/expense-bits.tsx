@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { describeSchedule, parseAmount, toDecimalString, todayIn, type Expense } from 'shared';
+import { addDays, describeSchedule, parseAmount, toDecimalString, todayIn, type Expense, type IntervalUnit } from 'shared';
 import { ApiError } from '../api';
 import { useAuth } from '../auth';
 import { longDate, money } from '../format';
@@ -10,12 +10,12 @@ import { Alert, Button, Field, Pill, type PillTone } from './ui';
 /** Today in the signed-in user's timezone, as "YYYY-MM-DD". */
 export const useToday = () => todayIn(useAuth().user!.timezone);
 
+export { daysBetween } from 'shared';
+
 const utc = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number);
   return Date.UTC(y, m - 1, d);
 };
-/** Whole days from `from` to `to` (positive when `to` is later). */
-export const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / 86_400_000);
 
 /** "Wed 25 Nov", with the year added when it isn't this year's. */
 export function dayDate(iso: string, today?: string): string {
@@ -34,6 +34,49 @@ export function sumByCurrency(items: { amountMinor: number; currency: string }[]
   const totals = new Map<string, number>();
   for (const i of items) totals.set(i.currency, (totals.get(i.currency) ?? 0) + i.amountMinor);
   return [...totals].map(([c, t]) => money(t, c)).join(' and ');
+}
+
+export const monthName = (iso: string) => new Date(utc(iso)).toLocaleDateString(undefined, { month: 'long', timeZone: 'UTC' });
+
+/** "a month", "every 2 weeks" */
+export const perText = (schedule: { unit: IntervalUnit; count: number }) =>
+  schedule.count === 1 ? `a ${schedule.unit}` : `every ${schedule.count} ${schedule.unit}s`;
+
+/**
+ * The one-line summary under the add/edit forms and the quick-add sheet.
+ * `due` and `paidOn` are YYYY-MM-DD or empty; a `paidOn` means a one-off logged as already paid.
+ */
+export function summarySentence({
+  kind,
+  schedule,
+  due,
+  paidOn = '',
+  status = 'active',
+  today,
+  leadDays,
+}: {
+  kind: Expense['kind'];
+  schedule: { unit: IntervalUnit; count: number };
+  due: string;
+  paidOn?: string;
+  status?: Expense['status'];
+  today: string;
+  leadDays: number;
+}): string {
+  const remind = (date: string) => {
+    if (status !== 'active') return `It’s ${status}, so no reminders.`;
+    if (date < today) return 'That date has passed, so it will show as overdue until you mark it paid.';
+    const reminder = addDays(date, -leadDays);
+    return reminder <= today ? 'We’ll remind you today.' : `We’ll remind you on ${dayDate(reminder)}.`;
+  };
+  if (kind === 'recurring') {
+    const every = schedule.count === 1 ? `every ${schedule.unit}` : perText(schedule);
+    return due ? `Repeats ${every} from ${dayDate(due)}. ${remind(due)}` : `Repeats ${every}. No reminders until it has a due date.`;
+  }
+  if (paidOn) {
+    return `Paid once, ${paidOn === today ? 'today' : `on ${dayDate(paidOn)}`}. It counts towards ${monthName(paidOn)}’s spending and won’t send any reminders.`;
+  }
+  return due ? `Due once, on ${dayDate(due)}. ${remind(due)}` : 'Once, with no due date yet, so no reminders until it has one.';
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

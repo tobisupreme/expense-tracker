@@ -1,13 +1,14 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import type { User } from 'shared';
+import type { DashboardRange, User } from 'shared';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { CalendarFeed } from '../components/CalendarFeed';
 import { DataExport } from '../components/DataExport';
 import { Icon } from '../components/Icon';
 import { TaxonomyManager } from '../components/TaxonomyManager';
-import { Alert, Button, Field, PageHeader, SelectField } from '../components/ui';
+import { Alert, Button, Field, PageHeader, Segmented, SelectField } from '../components/ui';
 import { useSubmit } from '../useSubmit';
 
 const TIMEZONES = Intl.supportedValuesOf('timeZone');
@@ -26,6 +27,7 @@ function LocalIcon({ name }: { name: keyof typeof localIcons }) {
 
 const SECTIONS = [
   { id: 'profile', label: 'Profile & reminders', icon: <LocalIcon name="user-round" /> },
+  { id: 'dashboard', label: 'Dashboard', icon: <Icon name="house" size={18} /> },
   { id: 'categories', label: 'Categories', icon: <LocalIcon name="tag" /> },
   { id: 'payment-methods', label: 'Payment methods', icon: <Icon name="credit-card" size={18} /> },
   { id: 'calendar-feed', label: 'Calendar feed', icon: <Icon name="calendar" size={18} /> },
@@ -44,6 +46,9 @@ export function Settings() {
         <div>
           <Section id="profile" title="Profile & reminders" sub="How we address you and when we remind you.">
             <Profile />
+          </Section>
+          <Section id="dashboard" title="Dashboard" sub="What the dashboard shows when it opens. The toggle there changes it for one visit.">
+            <DashboardDefault />
           </Section>
           <Section id="categories" title="Categories" sub="Group expenses so totals and filters make sense.">
             <TaxonomyManager kind="categories" singular="category" deleteHint='Its expenses move to "Other".' note="Deleting a category moves its expenses to Other." />
@@ -179,6 +184,42 @@ function Profile() {
         {error && !Object.keys(fields).length && <span className={statusErr}>{error.message}</span>}
       </div>
     </form>
+  );
+}
+
+/** Saves as soon as it changes: a single choice needs no Save button. */
+function DashboardDefault() {
+  const { user, setUser } = useAuth();
+  const [saved, setSaved] = useState(false);
+  const { error, run } = useSubmit();
+  const queryClient = useQueryClient();
+  const choose = (dashboardRange: DashboardRange) => {
+    setSaved(false);
+    run(async () => {
+      setUser(await api<User>('/me', { method: 'PATCH', body: { dashboardRange } }));
+      await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      setSaved(true);
+    });
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      <div>
+        <p className="text-sm font-semibold text-ink">Dashboard opens on</p>
+        <Segmented
+          label="Dashboard opens on"
+          className="mt-2"
+          value={user!.dashboardRange}
+          onChange={choose}
+          options={[
+            { value: 'week', label: 'This week' },
+            { value: 'two_weeks', label: 'Two weeks' },
+            { value: 'month', label: 'This month' },
+          ]}
+        />
+      </div>
+      {saved && <span role="status" className={`${statusOk} self-end pb-2`}>Saved</span>}
+      {error && <span className={`${statusErr} self-end pb-2`}>{error.message}</span>}
+    </div>
   );
 }
 

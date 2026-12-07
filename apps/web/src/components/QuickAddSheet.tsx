@@ -2,15 +2,16 @@ import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent
 import { useNavigate } from 'react-router';
 import { isCurrency, parseAmount, PRESETS, type Expense } from 'shared';
 import { api, ApiError } from '../api';
-import { dayDate, lastCurrency, rememberCurrency } from '../format';
+import { useAuth } from '../auth';
+import { lastCurrency, rememberCurrency } from '../format';
 import type { Draft } from '../pages/ExpenseForm';
 import { useInvalidateMoney } from '../queries';
 import { AmountInput } from './AmountInput';
+import { dayDate, summarySentence, useToday } from './expense-bits';
 import { Icon } from './Icon';
-import { Alert, Button, Chevron } from './ui';
+import { Alert, Button, Chevron, Segmented } from './ui';
 
 const OFTEN = {
-  one_off: { label: 'One-off', draft: { kind: 'one_off' } },
   weekly: { label: 'Weekly', draft: { kind: 'recurring', preset: 'weekly' } },
   monthly: { label: 'Monthly', draft: { kind: 'recurring', preset: 'monthly' } },
   every2: { label: 'Every 2 months', draft: { kind: 'recurring', preset: 'custom', customCount: '2', customUnit: 'month' } },
@@ -18,7 +19,21 @@ const OFTEN = {
 } satisfies Record<string, { label: string; draft: Draft }>;
 type Often = keyof typeof OFTEN;
 
-const blank = () => ({ name: '', amount: '', currency: lastCurrency(), often: 'monthly' as Often, due: '' });
+/** Where a one-off stands. Most one-offs are logged after the fact, so "Already paid" comes first. */
+const ONE_OFF = { paid: 'Already paid', due: 'Due on a date', none: 'Not sure yet' } as const;
+type OneOff = keyof typeof ONE_OFF;
+
+// paidOn '' means today.
+const blank = () => ({
+  name: '',
+  amount: '',
+  currency: lastCurrency(),
+  kind: 'recurring' as 'recurring' | 'one_off',
+  often: 'monthly' as Often,
+  oneOff: 'paid' as OneOff,
+  due: '',
+  paidOn: '',
+});
 const pill = 'relative inline-flex h-11 items-center gap-2 rounded-full bg-canvas px-4 text-[15px] font-semibold text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue';
 
 export type QuickAddHandle = { open: () => void };
@@ -31,6 +46,8 @@ export type QuickAddHandle = { open: () => void };
  * removes the dialog once it's off-screen, so it slides out in every browser. */
 export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const today = useToday();
   const invalidate = useInvalidateMoney();
   const [entry, setEntry] = useState(blank);
   const [error, setError] = useState<ApiError | null>(null);
@@ -44,6 +61,10 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
   const amountId = useId();
   const titleId = useId();
   const often = OFTEN[entry.often].draft as Draft;
+  const oneOff = entry.kind === 'one_off';
+  const paidOn = oneOff && entry.oneOff === 'paid' ? entry.paidOn || today : '';
+  const due = oneOff && entry.oneOff !== 'due' ? '' : entry.due;
+  const schedule = often.preset === 'custom' ? { unit: 'month' as const, count: 2 } : { unit: PRESETS[often.preset!].unit, count: PRESETS[often.preset!].count };
   const dialog = useRef<HTMLDialogElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLFormElement>(null);
@@ -116,13 +137,14 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
         }),
       );
     }
-    const schedule = often.preset === 'custom' ? { unit: 'month', count: 2 } : often.preset && { unit: PRESETS[often.preset].unit, count: PRESETS[often.preset].count };
     setPending(true);
     setError(null);
     try {
       const saved = await api<Expense>('/expenses', {
         method: 'POST',
-        body: { kind: often.kind, name: entry.name, amountMinor, currency, nextDueDate: entry.due || null, ...(schedule && { schedule }) },
+        body: oneOff
+          ? { kind: 'one_off', name: entry.name, amountMinor, currency, ...(paidOn ? { paidOn } : { nextDueDate: due || null }) }
+          : { kind: 'recurring', name: entry.name, amountMinor, currency, nextDueDate: due || null, schedule },
       });
       rememberCurrency(currency);
       await invalidate();
@@ -137,7 +159,13 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
   };
 
   const moreDetails = () => {
-    const draft: Draft = { name: entry.name, amount: entry.amount, currency: entry.currency, ...often, nextDueDate: entry.due, oneOffMode: entry.due ? 'due' : 'none' };
+    const draft: Draft = {
+      name: entry.name,
+      amount: entry.amount,
+      currency: entry.currency,
+      ...(oneOff ? { kind: 'one_off', oneOffMode: entry.oneOff, ...(paidOn && { paidOn }) } : often),
+      nextDueDate: due,
+    };
     slideClosed();
     setEntry(blank());
     setError(null);
@@ -170,6 +198,17 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
           </button>
         </div>
 
+        <Segmented
+          label="Does it repeat?"
+          className="-mt-1 w-full"
+          value={entry.kind}
+          onChange={(kind) => set('kind', kind)}
+          options={[
+            { value: 'recurring', label: 'Repeats' },
+            { value: 'one_off', label: 'One-off' },
+          ]}
+        />
+
         {error?.message && <Alert>{error.message}</Alert>}
 
         <div>
@@ -201,38 +240,65 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <label className={pill}>
-            <Icon name="repeat" size={17} />
-            {OFTEN[entry.often].label}
-            <Chevron className="text-muted" />
-            <select aria-label="How often?" value={entry.often} onChange={(event) => set('often', event.target.value as Often)} className="absolute inset-0 cursor-pointer opacity-0">
-              {Object.entries(OFTEN).map(([key, option]) => <option key={key} value={key}>{option.label}</option>)}
-            </select>
-          </label>
-          <label className={pill}>
-            <Icon name="calendar" size={17} />
-            {entry.due ? `Due ${dayDate(entry.due)}` : 'Due date'}
-            <Chevron className="text-muted" />
-            <input
-              type="date"
-              aria-label="Due date"
-              value={entry.due}
-              onChange={(event) => set('due', event.target.value)}
-              onClick={(event) => {
-                try { event.currentTarget.showPicker(); } catch { /* the input still works by keyboard */ }
-              }}
-              className="absolute inset-0 cursor-pointer opacity-0"
-            />
-          </label>
+          {oneOff ? (
+            <label className={pill}>
+              {ONE_OFF[entry.oneOff]}
+              <Chevron className="text-muted" />
+              <select aria-label="Has it been paid?" value={entry.oneOff} onChange={(event) => set('oneOff', event.target.value as OneOff)} className="absolute inset-0 cursor-pointer opacity-0">
+                {Object.entries(ONE_OFF).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+          ) : (
+            <label className={pill}>
+              <Icon name="repeat" size={17} />
+              {OFTEN[entry.often].label}
+              <Chevron className="text-muted" />
+              <select aria-label="How often?" value={entry.often} onChange={(event) => set('often', event.target.value as Often)} className="absolute inset-0 cursor-pointer opacity-0">
+                {Object.entries(OFTEN).map(([key, option]) => <option key={key} value={key}>{option.label}</option>)}
+              </select>
+            </label>
+          )}
+          {paidOn ? (
+            <DatePill label="Paid on" text={paidOn === today ? 'Paid today' : `Paid ${dayDate(paidOn)}`} value={paidOn} max={today} onChange={(value) => set('paidOn', value)} />
+          ) : (
+            (!oneOff || entry.oneOff === 'due') && (
+              <DatePill label="Due date" text={entry.due ? `Due ${dayDate(entry.due)}` : 'Due date'} value={entry.due} onChange={(value) => set('due', value)} />
+            )
+          )}
         </div>
-        {message('nextDueDate') || message('schedule')}
+        <p className="-mt-2 text-sm text-text" aria-live="polite">
+          {summarySentence({ kind: entry.kind, schedule, due, paidOn, today, leadDays: user!.leadDays })}
+        </p>
+        {message('nextDueDate') || message('paidOn') || message('schedule')}
 
         <div className="flex gap-2.5">
           <Button type="button" variant="secondary" onClick={moreDetails} className="h-12 flex-1 text-base">More details</Button>
-          <Button type="submit" disabled={pending} className="h-12 flex-1 text-base">{pending ? 'Saving…' : 'Add expense'}</Button>
+          <Button type="submit" disabled={pending} className="h-12 flex-1 text-base">{pending ? 'Saving…' : paidOn ? 'Log expense' : 'Add expense'}</Button>
         </div>
       </form>
       </div>
     </dialog>
+  );
+}
+
+/** A pill that opens the native date picker. */
+function DatePill({ label, text, value, max, onChange }: { label: string; text: string; value: string; max?: string; onChange: (value: string) => void }) {
+  return (
+    <label className={pill}>
+      <Icon name="calendar" size={17} />
+      {text}
+      <Chevron className="text-muted" />
+      <input
+        type="date"
+        aria-label={label}
+        value={value}
+        max={max}
+        onChange={(event) => onChange(event.target.value)}
+        onClick={(event) => {
+          try { event.currentTarget.showPicker(); } catch { /* the input still works by keyboard */ }
+        }}
+        className="absolute inset-0 cursor-pointer opacity-0"
+      />
+    </label>
   );
 }

@@ -15,9 +15,9 @@ export const useExpenses = (params: Record<string, string | undefined> = {}) => 
 export const useExpense = (id: string | undefined) =>
   useQuery({ queryKey: ['expense', id], queryFn: () => api<Expense>(`/expenses/${id}`), enabled: !!id });
 
-export const usePayments = (params: Record<string, string | undefined> = {}) => {
+export const usePayments = (params: Record<string, string | undefined> = {}, enabled = true) => {
   const qs = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString();
-  return useQuery({ queryKey: ['payments', qs], queryFn: () => api<Payment[]>(`/payments${qs && `?${qs}`}`) });
+  return useQuery({ queryKey: ['payments', qs], queryFn: () => api<Payment[]>(`/payments${qs && `?${qs}`}`), enabled });
 };
 
 /** Anything that changes an expense or payment refreshes every view of them. */
