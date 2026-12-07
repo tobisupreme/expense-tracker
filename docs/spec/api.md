@@ -34,7 +34,7 @@
 
 ## Me
 | GET | /me | → user, including `isAdmin` |
-| PATCH | /me | `{name?, timezone?, leadDays?, digestEnabled?}` |
+| PATCH | /me | `{name?, timezone?, leadDays?, digestEnabled?, dashboardRange?}`. `dashboardRange` (`week\|two_weeks\|month`, default `month`) is the period the dashboard opens on. |
 | POST | /me/password | `{currentPassword?, newPassword}` (`currentPassword` is required if one is set) |
 | DELETE | /me | `{confirm: "DELETE"}`. Deletes the user and cascades to all their data. |
 
@@ -65,7 +65,7 @@ Both resources have the same shape: `GET /categories`, `POST {name}`, `PATCH /:i
 | GET | /expenses | Query: `status`, `kind`, `categoryId`, `q`, `sort=nextDueDate\|amount\|name`, `order`. No pagination in v1. |
 | POST | /expenses | `kind`, `name`, `amountMinor`, `currency`, plus optional fields. Recurring needs `schedule{unit,count}`; `nextDueDate` is optional and `anchorDay` is derived from it. One-off takes either `nextDueDate` (its due date), or `paidOn` (logged spend: creates a payment and sets `settledAt`). |
 | GET | /expenses/:id | |
-| PATCH | /expenses/:id | Any field except `kind`. Changing `nextDueDate` resets `anchorDay`. |
+| PATCH | /expenses/:id | Any field. Changing `nextDueDate` resets `anchorDay`. `kind` converts the expense:<br>- **to one-off:** the schedule and `anchorDay` are cleared and `autoRenew` turns off. Payments are kept. A `schedule` is rejected.<br>- **to recurring:** `schedule` is required (400 otherwise) and `settledAt` is cleared. A paid one-off without a new `nextDueDate` ends up with none ("Needs a date"). |
 | DELETE | /expenses/:id | Hard delete that cascades to payments. The UI suggests "Cancel" instead. |
 | POST | /expenses/:id/pay | `{paidOn?=today, amountMinor?=expected, note?}`. Recurring: creates a payment with `forDueDate=nextDueDate` and advances one period. One-off: creates a payment and sets `settledAt`. Returns `{expense, payment}`. Returns 409 if the expense is cancelled, settled, or has no due date. |
 | POST | /expenses/:id/skip | Recurring only. Advances one period. Returns the expense. |
@@ -79,18 +79,27 @@ Both resources have the same shape: `GET /categories`, `POST {name}`, `PATCH /:i
 | DELETE | /payments/:id?undo=true | The Mark paid "Undo". If nothing has moved since the payment, it restores the covered due date (or un-settles a one-off). The month-end anchor is kept. |
 
 ## Dashboard
-`GET /dashboard` returns:
+`GET /dashboard?range=&weekStart=` returns:
 ```json
 {
   "today": "2026-11-03",
+  "range": "month",
+  "periodStart": "2026-11-01",
+  "periodEnd": "2026-11-30",
+  "upcomingDays": 27,
   "pastDue":   [Expense],
   "dueToday":  [Expense],
   "upcoming":  [Expense],
   "needsDate": [Expense],
-  "totals": [{"currency":"NGN","monthlyMinor":…, "annualMinor":…}]
+  "totals": [{"currency":"NGN","monthlyMinor":…, "annualMinor":…}],
+  "spent":  [{"currency":"NGN","totalMinor":…, "billsMinor":…, "oneOffMinor":…}]
 }
 ```
-`today` is evaluated in the user's timezone. See `recurrence-and-reminders.md` for the bucket rules.
+- `today` is evaluated in the user's timezone. See `recurrence-and-reminders.md` for the bucket rules.
+- `range` is `week`, `two_weeks` (this week and next) or `month`. Without it, the user's `dashboardRange` is used.
+- `weekStart` is the locale's first day of the week, `1` (Monday) to `7` (Sunday), default `1`. The web app reads it from `Intl.Locale` weekInfo. Months always run from the 1st.
+- `upcoming` looks ahead to `periodEnd`, or `leadDays` if that is further, so everything the digest mentions also shows.
+- `spent` sums payments with `paidOn` from `periodStart` to today, split by the kind of expense they were paid on. `totals` covers repeating bills only.
 
 ## Analytics
 See `analytics.md`:
