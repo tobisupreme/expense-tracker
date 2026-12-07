@@ -44,6 +44,7 @@ export function toUserDto(u: DbUser): User {
     timezone: u.timezone,
     leadDays: u.leadDays,
     digestEnabled: u.digestEnabled,
+    dashboardRange: u.dashboardRange,
     hasPassword: !!u.passwordHash,
     isAdmin: !!u.emailVerifiedAt && adminEmails.has(u.emailNormalized),
   };

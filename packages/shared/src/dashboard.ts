@@ -1,18 +1,41 @@
 import { z } from 'zod';
-import { addDays } from './recurrence.js';
+import { addDays, daysInMonth } from './recurrence.js';
 import { Expense, type Expense as ExpenseT } from './expenses.js';
 
 export const CurrencyTotal = z.object({ currency: z.string(), monthlyMinor: z.number(), annualMinor: z.number() });
 export type CurrencyTotal = z.infer<typeof CurrencyTotal>;
 
+export const DashboardRange = z.enum(['week', 'two_weeks', 'month']);
+export type DashboardRange = z.infer<typeof DashboardRange>;
+
+/** weekStart is the locale's first day of the week, 1 = Monday … 7 = Sunday (Intl weekInfo). */
+export const DashboardQuery = z.object({
+  range: DashboardRange.optional(),
+  weekStart: z.coerce.number().int().min(1).max(7).default(1),
+});
+export type DashboardQuery = z.infer<typeof DashboardQuery>;
+
+/** Money paid in the period so far, per currency, split by the kind of expense it was paid on. */
+export const SpentTotal = z.object({
+  currency: z.string(),
+  totalMinor: z.number(),
+  billsMinor: z.number(),
+  oneOffMinor: z.number(),
+});
+export type SpentTotal = z.infer<typeof SpentTotal>;
+
 export const Dashboard = z.object({
   today: z.string(),
+  range: DashboardRange,
+  periodStart: z.string(),
+  periodEnd: z.string(),
   upcomingDays: z.number(),
   pastDue: z.array(Expense),
   dueToday: z.array(Expense),
   upcoming: z.array(Expense),
   needsDate: z.array(Expense),
   totals: z.array(CurrencyTotal),
+  spent: z.array(SpentTotal),
 });
 export type Dashboard = z.infer<typeof Dashboard>;
 
@@ -53,4 +76,31 @@ export function committedTotals(expenses: ExpenseT[]): CurrencyTotal[] {
     m.set(e.currency, t);
   }
   return [...m.values()].sort((a, b) => b.annualMinor - a.annualMinor);
+}
+
+/** The calendar period a range covers, containing `today`. Weeks start on `weekStart` (1 = Mon … 7 = Sun). */
+export function periodOf(range: DashboardRange, today: string, weekStart: number): { start: string; end: string } {
+  if (range === 'month') {
+    const [year, month] = today.split('-').map(Number);
+    return { start: `${today.slice(0, 8)}01`, end: `${today.slice(0, 8)}${String(daysInMonth(year, month)).padStart(2, '0')}` };
+  }
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay() || 7; // 1 = Mon … 7 = Sun
+  const start = addDays(today, -((weekday - weekStart + 7) % 7));
+  return { start, end: addDays(start, range === 'week' ? 6 : 13) };
+}
+
+/** Whole days from `from` to `to` (both YYYY-MM-DD). */
+export const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+export function spentTotals(payments: { currency: string; amountMinor: number; kind: ExpenseT['kind'] }[]): SpentTotal[] {
+  const byCurrency = new Map<string, SpentTotal>();
+  for (const payment of payments) {
+    const total = byCurrency.get(payment.currency) ?? { currency: payment.currency, totalMinor: 0, billsMinor: 0, oneOffMinor: 0 };
+    total.totalMinor += payment.amountMinor;
+    if (payment.kind === 'one_off') total.oneOffMinor += payment.amountMinor;
+    else total.billsMinor += payment.amountMinor;
+    byCurrency.set(payment.currency, total);
+  }
+  return [...byCurrency.values()].sort((left, right) => right.totalMinor - left.totalMinor);
 }

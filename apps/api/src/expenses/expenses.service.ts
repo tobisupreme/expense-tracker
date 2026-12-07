@@ -114,8 +114,12 @@ export class ExpensesService {
   async update(userId: string, id: string, dto: UpdateInput) {
     const e = await this.find(userId, id);
     await this.assertOwnedRefs(userId, dto.categoryId, dto.paymentMethodId);
-    if (dto.schedule && e.kind === 'one_off') {
+    const kind = dto.kind ?? e.kind;
+    if (dto.schedule && kind === 'one_off') {
       throw new BadRequestException([{ path: 'schedule', message: 'One-off expenses have no schedule' }]);
+    }
+    if (kind === 'recurring' && e.kind === 'one_off' && !dto.schedule) {
+      throw new BadRequestException([{ path: 'schedule', message: 'Choose how often it repeats' }]);
     }
 
     const data: Prisma.ExpenseUncheckedUpdateInput = {
@@ -132,7 +136,19 @@ export class ExpensesService {
     // Optional text fields arrive as null when cleared; only send what the client actually included.
     for (const k of ['provider', 'notes'] as const) if (!(k in dto)) delete data[k];
 
-    if (e.kind === 'recurring') {
+    if (kind !== e.kind) {
+      data.kind = kind;
+      if (kind === 'one_off') {
+        // Past payments stay in its history; only the schedule goes.
+        Object.assign(data, { intervalUnit: null, intervalCount: null, anchorDay: null, autoRenew: false });
+      } else {
+        data.settledAt = null;
+        // A paid one-off's old due date is spent; without a new one it lands in "Needs a date".
+        if (e.settledAt && dto.nextDueDate === undefined) dto = { ...dto, nextDueDate: null };
+      }
+    }
+
+    if (kind === 'recurring') {
       const unit = dto.schedule?.unit ?? e.intervalUnit!;
       if (dto.schedule) {
         data.intervalUnit = dto.schedule.unit;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DashboardRange } from './dashboard.js';
 import { normalizeDomain } from './email.js';
 
 const emailFormat = z.email();
@@ -55,6 +56,7 @@ export const User = z.object({
   timezone: z.string(),
   leadDays: z.number().int(),
   digestEnabled: z.boolean(),
+  dashboardRange: DashboardRange,
   hasPassword: z.boolean(),
   isAdmin: z.boolean(),
 });
@@ -69,6 +71,7 @@ export const UpdateMeRequest = z
     timezone: Timezone,
     leadDays: z.number().int().min(0).max(30),
     digestEnabled: z.boolean(),
+    dashboardRange: DashboardRange,
   })
   .partial();
 export type UpdateMeRequest = z.infer<typeof UpdateMeRequest>;
