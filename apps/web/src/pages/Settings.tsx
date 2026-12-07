@@ -195,7 +195,7 @@ function DashboardDefault() {
   const queryClient = useQueryClient();
   const choose = (dashboardRange: DashboardRange) => {
     setSaved(false);
-    run(async () => {
+    void run(async () => { // run() catches and shows errors itself
       setUser(await api<User>('/me', { method: 'PATCH', body: { dashboardRange } }));
       await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       setSaved(true);
