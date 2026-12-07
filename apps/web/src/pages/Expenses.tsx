@@ -117,7 +117,7 @@ export function Expenses() {
         </div>
 
         {/* Phones: one row of select chips that scrolls sideways */}
-        <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 md:hidden">
+        <div className="scroll-fade -mx-5 -my-1 flex gap-2 overflow-x-auto px-5 py-1 md:hidden">
           <ChipSelect aria-label="Status" value={filters.status ?? ''} onChange={(e) => set('status', e.target.value)}>
             <option value="">Any status</option>
             {statusOptions}

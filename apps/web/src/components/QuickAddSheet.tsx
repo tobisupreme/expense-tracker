@@ -1,6 +1,6 @@
 import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { useNavigate } from 'react-router';
-import { isCurrency, parseAmount, PRESETS, type Expense } from 'shared';
+import { isCurrency, parseAmount, PRESETS, type Expense, type IntervalUnit } from 'shared';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { lastCurrency, rememberCurrency } from '../format';
@@ -16,8 +16,10 @@ const OFTEN = {
   monthly: { label: 'Monthly', draft: { kind: 'recurring', preset: 'monthly' } },
   every2: { label: 'Every 2 months', draft: { kind: 'recurring', preset: 'custom', customCount: '2', customUnit: 'month' } },
   yearly: { label: 'Yearly', draft: { kind: 'recurring', preset: 'yearly' } },
+  custom: { label: 'Custom', draft: { kind: 'recurring', preset: 'custom' } }, // count and unit come from the entry
 } satisfies Record<string, { label: string; draft: Draft }>;
 type Often = keyof typeof OFTEN;
+const UNITS: Record<IntervalUnit, string> = { day: 'days', week: 'weeks', month: 'months', year: 'years' };
 
 /** Where a one-off stands. Most one-offs are logged after the fact, so "Already paid" comes first. */
 const ONE_OFF = { paid: 'Already paid', due: 'Due on a date', none: 'Not sure yet' } as const;
@@ -30,6 +32,8 @@ const blank = () => ({
   currency: lastCurrency(),
   kind: 'recurring' as 'recurring' | 'one_off',
   often: 'monthly' as Often,
+  customCount: '3',
+  customUnit: 'month' as IntervalUnit,
   oneOff: 'paid' as OneOff,
   due: '',
   paidOn: '',
@@ -60,12 +64,16 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
   const nameId = useId();
   const amountId = useId();
   const titleId = useId();
-  const often = OFTEN[entry.often].draft as Draft;
+  const often: Draft =
+    entry.often === 'custom' ? { ...OFTEN.custom.draft, customCount: entry.customCount, customUnit: entry.customUnit } : OFTEN[entry.often].draft;
   const oneOff = entry.kind === 'one_off';
   const paidOn = oneOff && entry.oneOff === 'paid' ? entry.paidOn || today : '';
   const due = oneOff && entry.oneOff !== 'due' ? '' : entry.due;
   const idleLabel = paidOn ? 'Log expense' : 'Add expense';
-  const schedule = often.preset === 'custom' ? { unit: 'month' as const, count: 2 } : { unit: PRESETS[often.preset!].unit, count: PRESETS[often.preset!].count };
+  const schedule =
+    often.preset === 'custom'
+      ? { unit: often.customUnit!, count: Math.min(1000, Math.max(1, Number(often.customCount) || 1)) }
+      : { unit: PRESETS[often.preset!].unit, count: PRESETS[often.preset!].count };
   const dialog = useRef<HTMLDialogElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLFormElement>(null);
@@ -258,6 +266,28 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
                 {Object.entries(OFTEN).map(([key, option]) => <option key={key} value={key}>{option.label}</option>)}
               </select>
             </label>
+          )}
+          {!oneOff && entry.often === 'custom' && (
+            <span className={pill}>
+              Every
+              <input
+                type="number"
+                inputMode="numeric"
+                aria-label="Every how many"
+                min={1}
+                max={1000}
+                value={entry.customCount}
+                onChange={(event) => set('customCount', event.target.value)}
+                className="-mx-1 w-9 rounded-lg bg-raised py-1 text-center [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none"
+              />
+              <label className="relative inline-flex items-center gap-2">
+                {UNITS[entry.customUnit]}
+                <Chevron className="text-muted" />
+                <select aria-label="Unit" value={entry.customUnit} onChange={(event) => set('customUnit', event.target.value as IntervalUnit)} className="absolute inset-0 cursor-pointer opacity-0">
+                  {Object.entries(UNITS).map(([unit, label]) => <option key={unit} value={unit}>{label}</option>)}
+                </select>
+              </label>
+            </span>
           )}
           {paidOn ? (
             <DatePill label="Paid on" text={paidOn === today ? 'Paid today' : `Paid ${dayDate(paidOn)}`} value={paidOn} max={today} onChange={(value) => set('paidOn', value)} />
