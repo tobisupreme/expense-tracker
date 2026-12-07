@@ -15,6 +15,7 @@ Every user-owned table has `user_id` and every query filters by it. All ids are 
 | timezone | text | IANA, e.g. `Africa/Lagos` |
 | lead_days | int | default 3, check 0–30 |
 | digest_enabled | bool | default true |
+| dashboard_range | enum `week\|two_weeks\|month` | default `month`; the period the dashboard opens on |
 | calendar_token_hash | text unique null | sha256 of the ICS feed token; null means the feed is disabled |
 | created_at / updated_at | | |
 

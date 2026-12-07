@@ -30,7 +30,7 @@
 | `/calendar` | Calendar with month, week and agenda views (`calendar.md`) |
 | `/analytics` | User analytics (`analytics.md` §1) |
 | `/admin` | Admin analytics, plus a **Settings** tab with:<br>- the "Allow disposable email addresses" switch<br>- the domain override table (add a block/allow domain, remove it)<br>- an "address checker" input<br><br>Shown only when `me.isAdmin`; the API enforces access too. |
-| `/settings` | Profile, timezone, lead days, digest toggle, data export (expenses CSV, payments CSV), calendar feed (enable/copy/regenerate/disable), password, categories, payment methods, delete account |
+| `/settings` | Profile, timezone, lead days, digest toggle, the period the dashboard opens on, data export (expenses CSV, payments CSV), calendar feed (enable/copy/regenerate/disable), password, categories, payment methods, delete account |
 
 ## Dashboard
 - A banner appears if the email is unverified: "Verify your email to get reminders · Resend". Clicking Resend opens a small dialog with the Turnstile widget.
@@ -40,7 +40,9 @@
   - **Mark paid** and **Skip** buttons (Skip is for recurring items only)
 - **Due today** and **Upcoming** have the same row layout.
 - **Needs a date** rows have a "Set date" button that opens an inline date input.
-- The totals card shows monthly and annual amounts for each currency.
+- The **To pay** header has a **This week · Two weeks · This month** toggle. It changes the view for that visit only; Settings → Dashboard sets what it opens on. The heading, headline and Spent card follow it. Weeks start on the browser locale's first day.
+- **Spent** shows what was paid from the start of the period to today, per currency, split into "on bills" and "one-off".
+- The "Committed every month" card shows monthly and annual amounts for each currency, for repeating bills only.
 - The empty state offers "Add an expense" and "Import CSV" buttons.
 
 ## Mark paid
@@ -49,12 +51,13 @@
 - A secondary "Pay with details…" link opens a dialog to set the date and actual amount.
 
 ## Expense form
-- **Kind** toggle: Recurring / One-off.
+- **Kind** toggle: Repeats / One-off. It's on the edit form too: switching shows what happens (the schedule is dropped, payments stay; a paid one-off turned repeating needs a new due date). A paid one-off shows its paid date read-only.
 - **Recurring** fields:
   - a schedule select (Weekly, Monthly, Quarterly, Biannual, Yearly, Custom…). Custom shows "Every [N] [days|weeks|months|years]".
   - the next due date
   - a preview line: "Next: 1 Dec, 1 Jan, 1 Feb"
-- **One-off**: a radio for "Due on [date]" or "Already paid on [date]".
+- **One-off**: "Already paid on [date]", "Due on [date]" or "Not sure when yet". Already paid saves with "Log expense".
+- The quick-add sheet (mobile) has the same toggle and choices, and the same one-line summary as the form.
 - Category and payment method selects include an "+ Add new" option.
 - Currency is a select of common codes plus free entry, and defaults to the last used currency.
 
