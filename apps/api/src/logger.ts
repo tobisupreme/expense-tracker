@@ -75,7 +75,7 @@ const REQUEST_ID = /^[\w.-]{1,128}$/;
 /** HTTP request logging (pino-http): one line per request, with level by status. */
 export const httpLogging: PinoHttpOptions<Req, ServerResponse> = {
   logger: rootLogger,
-  // Reuse an upstream id (Caddy / PaaS router) when it looks sane, else mint one; echo it back so a
+  // Reuse an upstream id (nginx / PaaS router) when it looks sane, else mint one; echo it back so a
   // user-reported error can be matched to its log line.
   genReqId: (req, res) => {
     const incoming = req.headers['x-request-id'];

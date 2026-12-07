@@ -54,19 +54,31 @@ Run **one** API instance. Rate-limit counters are in memory (architecture.md, "S
 - **Site** (same kind of host):
   - Build command: `pnpm --filter site build`. Output: `apps/site/dist`.
   - Set `SITE_URL` and `PUBLIC_APP_URL`, and attach `example.com`, with `www` redirecting to the apex.
-- **Security headers:** copy the headers from `deploy/Caddyfile` into your host's config (`_headers` on Netlify or Cloudflare Pages). The app's CSP matters most.
+- **Security headers:** copy the `add_header` lines from `deploy/nginx.conf` into your host's config (`_headers` on Netlify or Cloudflare Pages). The app's CSP matters most.
 
 Redeploying any one app never requires touching the others.
 
-## B. Own VPS (Docker Compose)
-On a VPS with Docker, and DNS A/AAAA records for `example.com`, `www.example.com`, `app.example.com` and `api.example.com` pointing at it:
+## B. Own VPS (Docker Compose + nginx)
+nginx runs on the host and is the only thing listening publicly. It terminates TLS (certbot), routes each domain and adds HSTS, CSP, frame and referrer headers.
+
+The containers publish only on loopback:
+
+| Container | Host port |
+|-----------|-----------|
+| api | `127.0.0.1:8300` |
+| web | `127.0.0.1:8301` |
+| site | `127.0.0.1:8302` |
+
+If one of those ports is already taken on the box, change it in both `docker-compose.prod.yml` and `deploy/nginx.conf`.
+
+On a VPS with Docker, nginx, certbot (`apt install nginx certbot python3-certbot-nginx`), and DNS A/AAAA records for `example.com`, `www.example.com`, `app.example.com` and `api.example.com` pointing at it:
 ```sh
 git clone <repo> expense-tracker && cd expense-tracker
 cp deploy/.env.prod.example .env.prod      # fill it in
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 docker compose -f docker-compose.prod.yml --env-file .env.prod ps   # api should be (healthy)
 ```
-Caddy obtains TLS certificates automatically and adds HSTS, CSP, frame and referrer headers.
+Then install the nginx config (see "nginx and TLS" below).
 
 Manual redeploy of a single app (outside CI, e.g. while debugging on the box):
 ```sh
@@ -110,8 +122,9 @@ On a fresh Ubuntu/Debian VPS (2 GB RAM is plenty):
 curl -fsSL https://get.docker.com | sh                      # Docker Engine + compose plugin
 adduser --disabled-password --gecos "" deploy
 usermod -aG docker deploy                                   # docker group = root-equivalent: keep this box single-purpose
+apt install -y nginx certbot python3-certbot-nginx
 ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw enable
-# Docker-published ports bypass ufw; only Caddy publishes any (80/443).
+# Docker-published ports bypass ufw; the containers publish on 127.0.0.1 only, so they stay private.
 ```
 DNS: point `example.com`, `www.example.com`, `app.example.com` and `api.example.com` (A/AAAA records) at the VPS.
 
@@ -129,6 +142,21 @@ ssh deploy@VPS 'mkdir -p expense-tracker && mv expense-tracker.env.prod expense-
 # daily backups at 03:15, kept 14 days:
 ssh deploy@VPS '(crontab -l 2>/dev/null; echo "15 3 * * * cd ~/expense-tracker && bash deploy/backup.sh daily >> backups/cron.log 2>&1") | crontab -'
 ```
+
+### nginx and TLS
+The nginx config is set up once on the server, as root. CI never touches it.
+Replace `example.com` with your domain, then let certbot add the certificates and the HTTP→HTTPS redirects:
+```sh
+# from your machine
+sed 's/example\.com/yourdomain.com/g' deploy/nginx.conf | ssh root@VPS 'tee /etc/nginx/sites-available/expense-tracker >/dev/null'
+# on the VPS, as root
+ln -s /etc/nginx/sites-available/expense-tracker /etc/nginx/sites-enabled/
+nginx -t && systemctl reload nginx
+certbot --nginx -d yourdomain.com -d www.yourdomain.com -d app.yourdomain.com -d api.yourdomain.com
+```
+certbot renews the certificates automatically through its systemd timer.
+
+If nginx already serves other sites on the box, this config sits next to them; only the `server_name`s must not overlap.
 
 ### GitHub settings
 Repository **variables** (Settings → Secrets and variables → Actions → Variables). These are public values:
@@ -156,12 +184,12 @@ The web and site images bake their domains in at build time. After setting the v
 | Images | unused images older than 7 days are pruned after every deploy. The previous release stays for fast rollbacks. |
 | Backups | `backups/*.sql.gz`, kept for 14 days (`BACKUP_KEEP_DAYS`) |
 | Deploys onto a full disk | refused below 3 GB free (`MIN_FREE_GB`), after trying to prune first |
-| Volumes (`pgdata`, `caddy_data`) | **never pruned automatically.** They hold your data and TLS certificates. |
+| Volume `pgdata` | **never pruned automatically.** It holds your data. |
 
 Check usage with `docker system df` and `df -h`. Every deploy prints both at the end of its log.
 
 ### Rehearse it locally first
-`*.localhost` domains get local certificates from Caddy and resolve to loopback, so the whole production stack runs on your machine:
+`*.localhost` domains resolve to loopback, so the whole production stack runs on your machine. nginx runs in a container with a self-signed certificate in place of certbot's:
 ```sh
 cat > /tmp/env.prod.test <<'EOF'
 SITE_DOMAIN=expense.localhost
@@ -175,9 +203,23 @@ SMTP_HOST=localhost
 MAIL_FROM="Expense Tracker <no-reply@expense.localhost>"
 EOF
 docker compose -p expense-prod -f docker-compose.prod.yml --env-file /tmp/env.prod.test up -d --build
-# open https://expense.localhost (accept the local certificate)
+
+mkdir -p /tmp/nginx-test
+openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=expense.localhost \
+  -addext "subjectAltName=DNS:expense.localhost,DNS:*.expense.localhost" \
+  -keyout /tmp/nginx-test/key.pem -out /tmp/nginx-test/cert.pem
+sed -e 's/example\.com/expense.localhost/g' \
+  -e 's|listen 80;|listen 443 ssl; ssl_certificate /certs/cert.pem; ssl_certificate_key /certs/key.pem;|' \
+  deploy/nginx.conf > /tmp/nginx-test/site.conf
+docker run -d --rm --name expense-nginx --network host -v /tmp/nginx-test:/certs:ro \
+  -v /tmp/nginx-test/site.conf:/etc/nginx/conf.d/default.conf:ro nginx:alpine
+# open https://api.expense.localhost/v1/health and accept the certificate (otherwise the app's API calls fail),
+# then https://app.expense.localhost
+
+docker stop expense-nginx
 docker compose -p expense-prod -f docker-compose.prod.yml --env-file /tmp/env.prod.test down -v
 ```
+`--network host` lets the nginx container reach the loopback ports. It works on Linux, not on Docker Desktop for macOS or Windows.
 In this rehearsal, emails fail quietly because SMTP points at nothing.
 
 ## After launch

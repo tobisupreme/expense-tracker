@@ -41,7 +41,7 @@ async function bootstrap() {
   app.useLogger(app.get(Logger)); // flushes the buffered boot logs through pino
 
   app.setGlobalPrefix('v1');
-  app.set('trust proxy', 1); // one proxy hop (Caddy / PaaS router) in front of the API
+  app.set('trust proxy', 1); // one proxy hop (nginx / PaaS router) in front of the API
   app.useBodyParser('json', { limit: '1.5mb' }); // CSV import sends the file as JSON text (max 1 MB)
   app.use(cookieParser());
   // Only the marketing site is indexed (docs/spec/marketing-site.md); keep every API response out of search.

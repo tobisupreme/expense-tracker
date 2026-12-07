@@ -41,7 +41,7 @@ The `@nestjs/throttler` limits (10 requests per minute per IP on `/auth/*`) stay
 
 **Client IP**:
 - Behind Cloudflare, use `CF-Connecting-IP`.
-- Behind Caddy or a PaaS proxy, use `X-Forwarded-For` with Nest `app.set('trust proxy', 1)`.
+- Behind nginx or a PaaS proxy, use `X-Forwarded-For` with Nest `app.set('trust proxy', 1)`.
 - `remoteip` is optional for siteverify, so a wrong IP weakens the check but doesn't break it.
 
 ## Fail-open rules

@@ -31,7 +31,7 @@ expense_tracker/
   packages/
     shared/         zod schemas, types, recurrence helpers (pure functions)
   docker-compose.yml        local dev: postgres, mailpit
-  docker-compose.prod.yml   VPS: api, web, postgres, caddy
+  docker-compose.prod.yml   VPS: postgres, api, web, site (nginx on the host)
   docs/
 ```
 
@@ -86,7 +86,7 @@ SITE_URL=https://example.com
 - `api` (image from `apps/api/Dockerfile`; **one replica**; see Storage decisions)
 - `web` (image from `apps/web/Dockerfile`; static files)
 - `site` (image from `apps/site/Dockerfile`; static files)
-- `caddy` for TLS and routing:
+- nginx on the host (`deploy/nginx.conf`) for TLS and routing; the containers publish on 127.0.0.1 only:
   - `example.com` → site
   - `www` → 301 to the apex
   - `app.example.com` → web

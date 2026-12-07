@@ -31,6 +31,8 @@ services:
     <<: *logging
     # ONE replica: rate-limit counters are in-memory (docs/spec/architecture.md#storage-decisions)
     deploy: { replicas: 1 }
+    # Loopback only: the host's nginx (deploy/nginx.conf) is the one public entry point.
+    ports: ["127.0.0.1:8300:3000"]
     depends_on: { postgres: { condition: service_healthy } }
     environment:
       NODE_ENV: production
@@ -63,6 +65,7 @@ services:
         VITE_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?set TURNSTILE_SITE_KEY}
     image: ${IMAGE_REPO:-ghcr.io/tobisupreme/expense-tracker}-web:${IMAGE_TAG:-local}
     restart: unless-stopped
+    ports: ["127.0.0.1:8301:80"]
     <<: *logging
 
   site:
@@ -74,22 +77,8 @@ services:
         PUBLIC_APP_URL: https://${APP_DOMAIN}
     image: ${IMAGE_REPO:-ghcr.io/tobisupreme/expense-tracker}-site:${IMAGE_TAG:-local}
     restart: unless-stopped
+    ports: ["127.0.0.1:8302:80"]
     <<: *logging
-
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    <<: *logging
-    ports: ["80:80", "443:443", "443:443/udp"]
-    environment:
-      SITE_DOMAIN: ${SITE_DOMAIN}
-      APP_DOMAIN: ${APP_DOMAIN}
-      API_DOMAIN: ${API_DOMAIN}
-    volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-    depends_on: [api, web, site]
 
 volumes:
   pgdata:
-  caddy_data:

@@ -138,11 +138,11 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-      - name: Sync compose file, Caddyfile and scripts
+      - name: Sync compose file and scripts
         run: |
           ssh -i ~/.ssh/deploy_key -p "$PORT" -o BatchMode=yes "$TARGET" "mkdir -p $DIR/deploy"
           scp -i ~/.ssh/deploy_key -P "$PORT" -o BatchMode=yes docker-compose.prod.yml "$TARGET:$DIR/"
-          scp -i ~/.ssh/deploy_key -P "$PORT" -o BatchMode=yes deploy/Caddyfile deploy/remote-deploy.sh deploy/backup.sh "$TARGET:$DIR/deploy/"
+          scp -i ~/.ssh/deploy_key -P "$PORT" -o BatchMode=yes deploy/remote-deploy.sh deploy/backup.sh "$TARGET:$DIR/deploy/"
       - name: Deploy
         env:
           TAG: ${{ steps.tag.outputs.value }}

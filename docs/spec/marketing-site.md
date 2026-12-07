@@ -79,5 +79,5 @@ Avoid buying links, link exchanges and private blog networks. They break Google'
 ## Deployment
 - Build: `pnpm --filter site build` outputs to `apps/site/dist`. It needs one env var, `SITE_URL=https://example.com`, used for the canonical URLs and the sitemap.
 - **PaaS**: deploy to the static host Cloudflare Pages, Netlify or Vercel.
-- **VPS**: the `site` service in `docker-compose.prod.yml` is a static-files image. Caddy routes `example.com` to it and redirects `www` to the apex.
+- **VPS**: the `site` service in `docker-compose.prod.yml` is a static-files image. nginx on the host routes `example.com` to it and redirects `www` to the apex.
 - The site never calls the API, so it deploys and fails independently of everything else.
