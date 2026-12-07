@@ -16,6 +16,13 @@ export function colorScheme(): ColorScheme {
 function apply(s: ColorScheme) {
   const m = meta();
   if (m) m.content = s === 'system' ? 'light dark' : s;
+  // The browser/status bar colour follows too: a pinned scheme keeps only its theme-color tag; "system" goes back to
+  // the media queries in index.html (same rule as public/color-scheme.js, which runs before first paint).
+  for (const tag of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    const scheme = tag.dataset.scheme;
+    if (s === 'system') tag.media = `(prefers-color-scheme: ${scheme})`;
+    else tag.media = scheme === s ? 'all' : 'not all';
+  }
   window.dispatchEvent(new Event(CHANGE));
 }
 
