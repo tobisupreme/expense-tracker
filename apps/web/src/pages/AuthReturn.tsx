@@ -53,29 +53,13 @@ export function VerifyEmail() {
       {state === 'error' && (
         <div className="space-y-7">
           <Alert>
-            <div className="flex gap-3">
-              <AlertCircle />
-              <div>
-                <p className="font-semibold">This link is invalid or has expired</p>
-                <p className="mt-1 text-text">Sign in and use Resend on the verification banner to get a new one.</p>
-              </div>
-            </div>
+            <p className="font-semibold">This link is invalid or has expired</p>
+            <p className="mt-1 text-text">Sign in and use Resend on the verification banner to get a new one.</p>
           </Alert>
           {/* Already signed in: the banner with Resend is on the dashboard. */}
           <Link className={buttonClass('primary', SUBMIT)} to={user ? '/' : '/login'}>{user ? 'Go to dashboard' : 'Sign in'}</Link>
         </div>
       )}
     </AuthLayout>
-  );
-}
-
-/** Lucide circle-alert (not in Icon.tsx yet). */
-function AlertCircle() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 8v4" />
-      <path d="M12 16h.01" />
-    </svg>
   );
 }

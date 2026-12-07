@@ -74,16 +74,30 @@ function FieldMessage({ id, error, hint }: { id: string; error?: string; hint?: 
   return null;
 }
 
-export function Alert({ tone = 'error', children }: { tone?: 'error' | 'success' | 'info' | 'warning'; children: ReactNode }) {
-  const tones = {
-    error: 'bg-danger-soft text-danger-text',
-    success: 'bg-mint-soft text-mint-text',
-    info: 'bg-blue-soft text-blue-text',
-    warning: 'bg-canvas text-ink', // yellow is reserved for "today"
-  };
+/** Glyph paths for the alert badges (drawn on a 24px grid, stroked). */
+const alertGlyphs = {
+  error: 'M12 7v6M12 17h.01',
+  success: 'm7 12.5 3.5 3.5L17 9',
+  info: 'M12 11v6M12 7h.01',
+  warning: 'M12 7v6M12 17h.01',
+};
+const alertBadges = {
+  error: 'bg-danger text-surface',
+  success: 'bg-mint text-surface',
+  info: 'bg-blue text-surface',
+  warning: 'bg-inverse text-on-inverse', // yellow is reserved for "today"
+};
+
+/** A neutral card with ink text; the tone lives in a small round badge, like the app's status dots, not in a tinted fill. */
+export function Alert({ tone = 'error', children }: Readonly<{ tone?: 'error' | 'success' | 'info' | 'warning'; children: ReactNode }>) {
   return (
-    <div role={tone === 'error' ? 'alert' : 'status'} className={`rounded-2xl px-4 py-3 text-[15px] ${tones[tone]}`}>
-      {children}
+    <div role={tone === 'error' ? 'alert' : 'status'} className="flex gap-3 rounded-2xl border border-line bg-raised px-4 py-3.5 text-[15px] text-ink">
+      <span aria-hidden="true" className={`mt-px grid size-[22px] shrink-0 place-items-center rounded-full ${alertBadges[tone]}`}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <path d={alertGlyphs[tone]} />
+        </svg>
+      </span>
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }

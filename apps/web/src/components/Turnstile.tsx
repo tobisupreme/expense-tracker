@@ -60,5 +60,6 @@ export function Turnstile({ action, onToken }: { action: string; onToken: (token
     };
   }, [action]);
 
-  return <div ref={ref} className="min-h-[65px]" />;
+  // The widget is a fixed 300px box: centred under full-width fields, it lines up with the full-width button below.
+  return <div ref={ref} className="flex min-h-[65px] justify-center" />;
 }
