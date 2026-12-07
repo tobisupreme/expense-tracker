@@ -269,7 +269,7 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
           )}
           {!oneOff && entry.often === 'custom' && (
             <span className={pill}>
-              Every
+              <span>Every</span>
               <input
                 type="number"
                 inputMode="numeric"
