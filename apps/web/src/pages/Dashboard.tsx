@@ -1,23 +1,44 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { addDays, type CalendarEvent, type Dashboard as DashboardT, type Expense } from 'shared';
+import { addDays, type CalendarEvent, type Dashboard as DashboardT, type DashboardRange, type Expense } from 'shared';
 import { api } from '../api';
 import { dayDate, daysBetween, PayActions, plural, StatusPill, subtitle, sumByCurrency } from '../components/expense-bits';
 import { Icon } from '../components/Icon';
-import { Button, buttonClass } from '../components/ui';
+import { Button, buttonClass, Segmented } from '../components/ui';
 import { money } from '../format';
 import { useInvalidateMoney } from '../queries';
 
 const BAND_DAYS = 10;
 
+// The locale's first day of the week (1 = Monday … 7 = Sunday). Older browsers expose a getter instead; Monday otherwise.
+type WeekInfoLocale = Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
+const locale = new Intl.Locale(navigator.language) as WeekInfoLocale;
+const WEEK_START = (locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1;
+
+const RANGES: { value: DashboardRange; label: string }[] = [
+  { value: 'week', label: 'This week' },
+  { value: 'two_weeks', label: 'Two weeks' },
+  { value: 'month', label: 'This month' },
+];
+/** "To pay ___", "Spent ___" */
+const THIS: Record<DashboardRange, string> = { week: 'this week', two_weeks: 'these two weeks', month: 'this month' };
+/** "3 bills due ___" */
+const WITHIN: Record<DashboardRange, string> = { week: 'this week', two_weeks: 'in the next two weeks', month: 'this month' };
+
 export function Dashboard() {
-  const dash = useQuery({ queryKey: ['dashboard'], queryFn: () => api<DashboardT>('/dashboard') });
+  // No range until the toggle is used: the API then uses the Settings default. The toggle lasts for this visit only.
+  const [range, setRange] = useState<DashboardRange>();
+  const dash = useQuery({
+    queryKey: ['dashboard', range ?? 'default'],
+    queryFn: () => api<DashboardT>(`/dashboard?weekStart=${WEEK_START}${range ? `&range=${range}` : ''}`),
+    placeholderData: keepPreviousData, // keep the page while a new range loads
+  });
   if (dash.isPending) return <p className="text-muted">Loading…</p>;
   if (!dash.data) return <p className="text-danger-text">Couldn’t load the dashboard.</p>;
   const d = dash.data;
   const toPay = [...d.pastDue, ...d.dueToday, ...d.upcoming];
-  const empty = !toPay.length && !d.needsDate.length;
+  const empty = !toPay.length && !d.needsDate.length && !d.totals.length && !d.spent.length;
 
   return (
     <>
@@ -38,8 +59,9 @@ export function Dashboard() {
         <>
           <BillRun d={d} />
           <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-16">
-            <ToPay d={d} items={toPay} />
+            <ToPay d={d} items={toPay} onRange={setRange} />
             <div className="grid content-start gap-10 md:grid-cols-2 md:gap-8 lg:grid-cols-1">
+              <Spent d={d} />
               {d.totals.length > 0 && <Committed totals={d.totals} />}
               {d.needsDate.length > 0 && <NeedsDate items={d.needsDate} />}
             </div>
@@ -64,10 +86,10 @@ function Headline({ d }: { d: DashboardT }) {
     sub = `${sumByCurrency(d.dueToday)} to pay today. Nothing is overdue.`;
   } else if (d.upcoming.length) {
     title = 'Nothing is overdue';
-    sub = `${plural(d.upcoming.length, 'bill')} due in the next ${d.upcomingDays} days, ${sumByCurrency(d.upcoming)} in total.`;
+    sub = `${plural(d.upcoming.length, 'bill')} due ${WITHIN[d.range]}, ${sumByCurrency(d.upcoming)} in total.`;
   } else {
     title = 'You’re all caught up';
-    sub = `Nothing is due in the next ${d.upcomingDays} days.`;
+    sub = `Nothing is due ${WITHIN[d.range]}.`;
   }
   return (
     <header>
@@ -174,12 +196,19 @@ const late = (e: Expense, today: string) => {
   return `${plural(n, 'day')} late${missed}`;
 };
 
-function ToPay({ d, items }: { d: DashboardT; items: Expense[] }) {
+function ToPay({ d, items, onRange }: { d: DashboardT; items: Expense[]; onRange: (range: DashboardRange) => void }) {
+  const until = d.range === 'two_weeks' ? ` · to ${dayDate(d.periodEnd, d.today)}` : '';
   return (
     <section aria-labelledby="to-pay">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pb-3 md:pb-4">
-        <h2 id="to-pay" className="display text-2xl md:text-[30px]">To pay this week</h2>
-        {items.length > 0 && <p className="text-sm text-muted md:text-[15px]">{sumByCurrency(items)} across {plural(items.length, 'bill')}</p>}
+      <div className="flex flex-col gap-3 pb-3 md:flex-row md:items-end md:justify-between md:gap-6 md:pb-4">
+        <div className="min-w-0">
+          <h2 id="to-pay" className="display text-2xl md:text-[30px]">To pay {THIS[d.range]}</h2>
+          <p className="mt-1 text-sm text-muted md:text-[15px]">
+            {items.length > 0 ? `${sumByCurrency(items)} across ${plural(items.length, 'bill')}` : 'Nothing to pay'}
+            {until}
+          </p>
+        </div>
+        <Segmented label="Show" options={RANGES} value={d.range} onChange={onRange} className="w-full shrink-0 md:w-auto" />
       </div>
       {items.length ? (
         <ul>
@@ -212,7 +241,37 @@ function ToPay({ d, items }: { d: DashboardT; items: Expense[] }) {
           })}
         </ul>
       ) : (
-        <p className="border-t border-line py-4 text-[15px] text-muted">Nothing due in the next {d.upcomingDays} days.</p>
+        <p className="border-t border-line py-4 text-[15px] text-muted">Nothing due {WITHIN[d.range]}.</p>
+      )}
+    </section>
+  );
+}
+
+/** What's been paid since the period started, bills and one-offs alike. */
+function Spent({ d }: { d: DashboardT }) {
+  return (
+    <section aria-labelledby="spent">
+      <h2 id="spent" className="display text-xl lg:text-[22px]">Spent {THIS[d.range]}</h2>
+      <p className="mt-1 text-sm text-muted">{dayDate(d.periodStart, d.today)} – today</p>
+      {d.spent.length ? (
+        <div className="mt-3 grid gap-5 md:mt-5">
+          {d.spent.map((total) => (
+            <div key={total.currency} className="min-w-0 border-t border-line pt-4">
+              <div className="text-xs font-semibold text-blue-text md:text-sm">{total.currency}</div>
+              <div className="display mt-0.5 truncate text-2xl md:text-[44px] md:leading-tight">{money(total.totalMinor, total.currency)}</div>
+              <div aria-hidden="true" className="mt-2.5 flex h-2 overflow-hidden rounded-full bg-canvas">
+                <div className="bg-blue" style={{ width: `${(total.billsMinor / total.totalMinor) * 100}%` }} />
+                <div className="bg-mint" style={{ width: `${(total.oneOffMinor / total.totalMinor) * 100}%` }} />
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text md:text-sm">
+                <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-blue" />{money(total.billsMinor, total.currency)} on bills</span>
+                <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-mint" />{money(total.oneOffMinor, total.currency)} one-off</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-3 border-t border-line pt-4 text-[15px] text-muted">Nothing paid yet.</p>
       )}
     </section>
   );
@@ -222,6 +281,7 @@ function Committed({ totals }: { totals: DashboardT['totals'] }) {
   return (
     <section aria-labelledby="committed">
       <h2 id="committed" className="display text-xl lg:text-[22px]">Committed every month</h2>
+      <p className="mt-1 text-sm text-muted">Repeating bills only</p>
       <div className="mt-3 grid grid-cols-2 gap-3 md:mt-5 md:grid-cols-1 md:gap-5">
         {totals.map((t) => (
           <div key={t.currency} className="min-w-0 rounded-2xl bg-canvas p-3.5 md:rounded-none md:border-t md:border-line md:bg-transparent md:px-0 md:pt-4 md:pb-0">

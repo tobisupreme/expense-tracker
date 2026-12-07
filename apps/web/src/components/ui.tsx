@@ -176,3 +176,33 @@ export function ChipGroup<T extends string>({
     </fieldset>
   );
 }
+
+/** A small either/or switch (Repeats | One-off, This week | This month). Radio inputs underneath, like ChipGroup. */
+export function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  className = '',
+}: {
+  label: string;
+  options: { value: T; label: ReactNode }[];
+  value: T;
+  onChange: (v: T) => void;
+  className?: string;
+}) {
+  const name = useId();
+  return (
+    <div role="radiogroup" aria-label={label} className={`inline-flex rounded-full bg-canvas p-1 ${className}`}>
+      {options.map((option) => (
+        <label
+          key={option.value}
+          className="flex-1 cursor-pointer rounded-full px-3.5 py-1.5 text-center text-sm font-semibold whitespace-nowrap text-text transition select-none hover:text-ink has-checked:bg-raised has-checked:text-ink has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-blue sm:text-[15px]"
+        >
+          <input type="radio" name={name} className="sr-only" checked={value === option.value} onChange={() => onChange(option.value)} />
+          {option.label}
+        </label>
+      ))}
+    </div>
+  );
+}
