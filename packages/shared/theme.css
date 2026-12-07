@@ -34,6 +34,10 @@
   --color-spotlight-line: light-dark(#000000, #30324a);
   --color-on-spotlight: light-dark(#ffffff, #fafafa);
   --color-on-spotlight-muted: light-dark(#ffffffb3, #b4b4bc);
+  /* Floating bars (the mobile tab pill): a translucent fill over a backdrop blur, a crisp inner edge, a soft shadow. */
+  --color-glass: light-dark(#ffffffbf, #1f1f25b8);
+  --color-glass-edge: light-dark(#ffffffcc, #ffffff1f);
+  --color-float-shadow: light-dark(#0000001f, #00000080);
 }
 
 /* <meta name="color-scheme"> holds "light dark" (follow the system), "light" or "dark".

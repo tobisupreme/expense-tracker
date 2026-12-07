@@ -79,7 +79,7 @@ export function AppLayout() {
         </nav>
       </header>
 
-      <main className={`mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-8 px-5 pt-6 sm:px-8 lg:px-12 lg:pt-10 lg:pb-16 ${focus ? 'pb-10' : 'pb-28'}`}>
+      <main className={`mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-8 px-5 pt-6 sm:px-8 lg:px-12 lg:pt-10 lg:pb-16 ${focus ? 'pb-10' : 'pb-32'}`}>
         <VerifyBanner />
         <Outlet />
       </main>
@@ -97,31 +97,41 @@ export function AppLayout() {
       </footer>
 
       {!focus && (
-        <nav aria-label="Tabs" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface pb-[max(env(safe-area-inset-bottom),0.75rem)] lg:hidden">
-          <div className="mx-auto flex max-w-xl items-center justify-around px-3 pt-2">
-            <Tab to="/" end icon="house" label="Home" />
-            <Tab to="/expenses" icon="list" label="Expenses" />
-            <button type="button" onClick={() => quickAdd.current?.open()} aria-label="Add expense" aria-haspopup="dialog" className="grid size-13 place-items-center rounded-full bg-blue text-on-blue">
-              <Icon name="plus" size={24} />
-            </button>
-            <Tab to="/calendar" icon="calendar" label="Calendar" />
-            <Menu
-              align="up"
-              label="More"
-              trigger={
-                <span className={`flex w-16 flex-col items-center gap-1 text-[11px] ${['/payments', '/analytics', ...secondary.map((s) => s.to)].includes(pathname) ? 'font-semibold text-blue-text' : 'font-medium text-muted'}`}>
-                  <Icon name="menu" size={22} />
-                  More
-                </span>
-              }
+        // Floating pill of tabs, with Add as its own circle on the thumb side (the iOS 26 tab bar pattern).
+        <nav aria-label="Tabs" className="pointer-events-none fixed inset-x-0 bottom-0 z-20 px-4 pb-[max(env(safe-area-inset-bottom),0.75rem)] lg:hidden">
+          <div className="pointer-events-auto mx-auto flex max-w-xl items-center gap-2.5">
+            <div className="flex h-16 min-w-0 flex-1 items-center rounded-full bg-glass p-1.5 shadow-[inset_0_0_0_1px_var(--color-glass-edge),0_10px_30px_var(--color-float-shadow)] backdrop-blur-xl backdrop-saturate-150">
+              <Tab to="/" end icon="house" label="Home" />
+              <Tab to="/expenses" icon="list" label="Expenses" />
+              <Tab to="/calendar" icon="calendar" label="Calendar" />
+              <Menu
+                align="up"
+                label="More"
+                className="relative min-w-0 flex-1"
+                trigger={
+                  <span className={tabClass(['/payments', '/analytics', ...secondary.map((s) => s.to)].includes(pathname))}>
+                    <Icon name="menu" size={22} />
+                    More
+                  </span>
+                }
+              >
+                <MenuLink to="/payments" icon="credit-card">Payments</MenuLink>
+                <MenuLink to="/analytics" icon="chart-column">Analytics</MenuLink>
+                {secondary.map((l) => (
+                  <MenuLink key={l.to} to={l.to} icon={l.icon}>{l.label}</MenuLink>
+                ))}
+                <MenuButton icon="log-out" onClick={signOut}>Sign out</MenuButton>
+              </Menu>
+            </div>
+            <button
+              type="button"
+              onClick={() => quickAdd.current?.open()}
+              aria-label="Add expense"
+              aria-haspopup="dialog"
+              className="grid size-16 shrink-0 place-items-center rounded-full bg-blue text-on-blue shadow-[0_10px_30px_var(--color-float-shadow)]"
             >
-              <MenuLink to="/payments" icon="credit-card">Payments</MenuLink>
-              <MenuLink to="/analytics" icon="chart-column">Analytics</MenuLink>
-              {secondary.map((l) => (
-                <MenuLink key={l.to} to={l.to} icon={l.icon}>{l.label}</MenuLink>
-              ))}
-              <MenuButton icon="log-out" onClick={signOut}>Sign out</MenuButton>
-            </Menu>
+              <Icon name="plus" size={26} />
+            </button>
           </div>
         </nav>
       )}
@@ -130,13 +140,12 @@ export function AppLayout() {
   );
 }
 
+const tabClass = (active: boolean) =>
+  `flex h-13 w-full flex-col items-center justify-center gap-0.5 rounded-full text-[11px] transition ${active ? 'bg-blue-soft font-semibold text-blue-text' : 'font-medium text-ink'}`;
+
 function Tab({ to, icon, label, end }: { to: string; icon: IconName; label: string; end?: boolean }) {
   return (
-    <NavLink
-      to={to}
-      end={end}
-      className={({ isActive }) => `flex w-16 flex-col items-center gap-1 text-[11px] ${isActive ? 'font-semibold text-blue-text' : 'font-medium text-muted'}`}
-    >
+    <NavLink to={to} end={end} className={({ isActive }) => `min-w-0 flex-1 ${tabClass(isActive)}`}>
       <Icon name={icon} size={22} />
       {label}
     </NavLink>
@@ -144,7 +153,19 @@ function Tab({ to, icon, label, end }: { to: string; icon: IconName; label: stri
 }
 
 /** A small popover menu on <details>: closes on outside click, Escape and after choosing an item. */
-function Menu({ trigger, label, align, children }: { trigger: ReactNode; label: string; align: 'right' | 'up'; children: ReactNode }) {
+function Menu({
+  trigger,
+  label,
+  align,
+  className = 'relative',
+  children,
+}: {
+  trigger: ReactNode;
+  label: string;
+  align: 'right' | 'up';
+  className?: string;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDetailsElement>(null);
   const { pathname } = useLocation();
   useEffect(() => {
@@ -163,12 +184,12 @@ function Menu({ trigger, label, align, children }: { trigger: ReactNode; label: 
     };
   }, []);
   return (
-    <details ref={ref} className="relative">
+    <details ref={ref} className={className}>
       <summary aria-label={label} className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
         {trigger}
       </summary>
       <div
-        className={`absolute z-30 flex w-72 flex-col rounded-2xl border border-line bg-raised p-1.5 ${align === 'right' ? 'top-full right-0 mt-2' : 'right-0 bottom-full mb-3'}`}
+        className={`absolute z-30 flex w-72 flex-col rounded-2xl border border-line bg-raised p-1.5 ${align === 'right' ? 'top-full right-0 mt-2' : 'right-0 bottom-full mb-4'}`}
       >
         {children}
       </div>
