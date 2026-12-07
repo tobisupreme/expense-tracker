@@ -174,7 +174,7 @@ export function ChipGroup<T extends string>({
         {legend}
         {hint && <span className="text-[13px] font-normal text-muted sm:text-sm">{hint}</span>}
       </legend>
-      <div className={`relative mt-2.5 flex gap-2 ${scroll ? '-mx-5 overflow-x-auto px-5 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0' : 'flex-wrap'}`}>
+      <div className={`relative mt-2.5 flex gap-2 ${scroll ? 'scroll-fade -mx-5 -my-1 overflow-x-auto px-5 py-1 sm:mx-0 sm:my-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:py-0' : 'flex-wrap'}`}>
         {options.map((o) => (
           <label
             key={o.value}
