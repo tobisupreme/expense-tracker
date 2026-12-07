@@ -42,7 +42,8 @@ export const ExpenseCreate = z.discriminatedUnion('kind', [
 ]);
 export type ExpenseCreate = z.input<typeof ExpenseCreate>;
 
-export const ExpenseUpdate = ExpenseFields.partial().extend({ schedule: ScheduleInput.optional() });
+// `kind` converts between repeating and one-off; switching to recurring needs a schedule (checked in the service).
+export const ExpenseUpdate = ExpenseFields.partial().extend({ kind: ExpenseKind.optional(), schedule: ScheduleInput.optional() });
 export type ExpenseUpdate = z.input<typeof ExpenseUpdate>;
 
 export const ExpenseListQuery = z.object({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bucketize, committedTotals } from './dashboard.js';
+import { bucketize, committedTotals, DashboardQuery, periodOf, spentTotals } from './dashboard.js';
 import type { Expense } from './expenses.js';
 
 const e = (name: string, nextDueDate: string | null, extra: Partial<Expense> = {}): Expense => ({
@@ -48,4 +48,58 @@ it('totals per currency over active recurring only', () => {
     { currency: 'NGN', monthlyMinor: 100, annualMinor: 1200 },
     { currency: 'USD', monthlyMinor: 5, annualMinor: 60 },
   ]);
+});
+
+describe('periodOf', () => {
+  // 2026-12-07 is a Monday.
+  it('starts the week on the locale day', () => {
+    expect(periodOf('week', '2026-12-07', 1)).toEqual({ start: '2026-12-07', end: '2026-12-13' });
+    expect(periodOf('week', '2026-12-07', 7)).toEqual({ start: '2026-12-06', end: '2026-12-12' }); // Sunday start
+    expect(periodOf('week', '2026-12-07', 6)).toEqual({ start: '2026-12-05', end: '2026-12-11' }); // Saturday start
+  });
+
+  it('handles today being the first or last day of the week', () => {
+    expect(periodOf('week', '2026-12-13', 1)).toEqual({ start: '2026-12-07', end: '2026-12-13' }); // Sunday, Monday start
+    expect(periodOf('week', '2026-12-06', 7)).toEqual({ start: '2026-12-06', end: '2026-12-12' }); // Sunday, Sunday start
+    expect(periodOf('week', '2026-12-11', 6)).toEqual({ start: '2026-12-05', end: '2026-12-11' }); // Friday, Saturday start
+  });
+
+  it('covers this week and next for two weeks, across month and year ends', () => {
+    expect(periodOf('two_weeks', '2026-12-09', 1)).toEqual({ start: '2026-12-07', end: '2026-12-20' });
+    expect(periodOf('two_weeks', '2026-11-25', 1)).toEqual({ start: '2026-11-23', end: '2026-12-06' });
+    expect(periodOf('two_weeks', '2026-12-29', 1)).toEqual({ start: '2026-12-28', end: '2027-01-10' });
+  });
+
+  it('covers the calendar month, including year end and leap February', () => {
+    expect(periodOf('month', '2026-12-07', 1)).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+    expect(periodOf('month', '2026-12-31', 1)).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+    expect(periodOf('month', '2028-02-10', 1)).toEqual({ start: '2028-02-01', end: '2028-02-29' });
+    expect(periodOf('month', '2027-02-10', 1)).toEqual({ start: '2027-02-01', end: '2027-02-28' });
+  });
+});
+
+describe('spentTotals', () => {
+  it('sums per currency and splits bills from one-offs', () => {
+    expect(
+      spentTotals([
+        { currency: 'NGN', amountMinor: 750_000, kind: 'recurring' },
+        { currency: 'NGN', amountMinor: 2_250_000, kind: 'one_off' },
+        { currency: 'USD', amountMinor: 999, kind: 'recurring' },
+      ]),
+    ).toEqual([
+      { currency: 'NGN', totalMinor: 3_000_000, billsMinor: 750_000, oneOffMinor: 2_250_000 },
+      { currency: 'USD', totalMinor: 999, billsMinor: 999, oneOffMinor: 0 },
+    ]);
+  });
+});
+
+describe('DashboardQuery', () => {
+  it('defaults the week start to Monday and leaves the range to the user setting', () => {
+    expect(DashboardQuery.parse({})).toEqual({ weekStart: 1 });
+  });
+  it('coerces query-string values and rejects bad ones', () => {
+    expect(DashboardQuery.parse({ range: 'two_weeks', weekStart: '7' })).toEqual({ range: 'two_weeks', weekStart: 7 });
+    expect(DashboardQuery.safeParse({ weekStart: '0' }).success).toBe(false);
+    expect(DashboardQuery.safeParse({ range: 'year' }).success).toBe(false);
+  });
 });

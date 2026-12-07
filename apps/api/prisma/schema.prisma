@@ -9,19 +9,20 @@ datasource db {
 }
 
 model User {
-  id                String    @id @default(uuid()) @db.Uuid
+  id                String         @id @default(uuid()) @db.Uuid
   email             String // as typed; mail is sent here
-  emailNormalized   String    @unique @map("email_normalized") // identity; see docs/spec/email-policy.md
-  emailVerifiedAt   DateTime? @map("email_verified_at") @db.Timestamptz
-  passwordHash      String?   @map("password_hash")
-  googleSub         String?   @unique @map("google_sub")
+  emailNormalized   String         @unique @map("email_normalized") // identity; see docs/spec/email-policy.md
+  emailVerifiedAt   DateTime?      @map("email_verified_at") @db.Timestamptz
+  passwordHash      String?        @map("password_hash")
+  googleSub         String?        @unique @map("google_sub")
   name              String
   timezone          String
-  leadDays          Int       @default(3) @map("lead_days")
-  digestEnabled     Boolean   @default(true) @map("digest_enabled")
-  calendarTokenHash String?   @unique @map("calendar_token_hash")
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  leadDays          Int            @default(3) @map("lead_days")
+  digestEnabled     Boolean        @default(true) @map("digest_enabled")
+  dashboardRange    DashboardRange @default(month) @map("dashboard_range")
+  calendarTokenHash String?        @unique @map("calendar_token_hash")
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
   refreshTokens  RefreshToken[]
   emailTokens    EmailToken[]
@@ -33,6 +34,12 @@ model User {
   reminderLogs   ReminderLog[]
 
   @@map("users")
+}
+
+enum DashboardRange {
+  week
+  two_weeks
+  month
 }
 
 model RefreshToken {
