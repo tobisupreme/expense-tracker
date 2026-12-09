@@ -8,6 +8,7 @@ import Base from '../layouts/Base.astro';
       <ul class="border-l border-line pl-4">
         <li><a href="#what-we-collect" class="block py-1 text-[15px] text-text hover:text-ink">What we collect</a></li>
         <li><a href="#what-we-use-it-for" class="block py-1 text-[15px] text-text hover:text-ink">What we use it for</a></li>
+        <li><a href="#cookies" class="block py-1 text-[15px] text-text hover:text-ink">Cookies</a></li>
         <li><a href="#service-providers" class="block py-1 text-[15px] text-text hover:text-ink">Service providers</a></li>
         <li><a href="#your-choices" class="block py-1 text-[15px] text-text hover:text-ink">Your choices</a></li>
         <li><a href="#contact" class="block py-1 text-[15px] text-text hover:text-ink">Contact</a></li>
@@ -24,6 +25,14 @@ import Base from '../layouts/Base.astro';
     </ul>
     <h2 id="what-we-use-it-for">What we use it for</h2>
     <p>To run the service: showing your dashboard, sending the reminder emails you opt into, and serving your private calendar feed. We don’t sell your data or use it for advertising.</p>
+    <h2 id="cookies">Cookies</h2>
+    <p>We only use cookies needed to sign you in. There are no advertising or tracking cookies, so there’s nothing to opt out of.</p>
+    <ul>
+      <li><strong>rt</strong>: keeps you signed in to the app. Lasts 30 days and can’t be read by scripts.</li>
+      <li><strong>signed_in</strong>: tells this website you’re signed in, so it can show a link to your dashboard. It contains no personal data. Lasts 30 days.</li>
+      <li><strong>g_state</strong>: protects “Sign in with Google” against forged requests. Set only while you sign in with Google, and lasts 10 minutes.</li>
+    </ul>
+    <p>Signing out removes <strong>rt</strong> and <strong>signed_in</strong>; <strong>g_state</strong> is removed as soon as Google sends you back.</p>
     <h2 id="service-providers">Service providers</h2>
     <p>We use an email delivery provider to send emails, Cloudflare Turnstile to protect sign-up and sign-in from bots, and Google if you choose to sign in with Google.</p>
     <h2 id="your-choices">Your choices</h2>

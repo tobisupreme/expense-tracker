@@ -1,6 +1,6 @@
 ---
+import AppCta from '../components/AppCta.astro';
 import Base from '../layouts/Base.astro';
-const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173';
 const faqs = [
   ['Is my data private?', 'Yes. Your expenses are visible only to you. We never sell data, and you can export or permanently delete your account at any time from Settings.'],
   ['Which currencies are supported?', 'Any ISO currency, per expense. Totals are shown per currency side by side. We don’t convert between currencies, so the numbers stay exactly what you pay.'],
@@ -36,7 +36,7 @@ const faqs = [
         <h2 class="display text-[34px] text-on-blue sm:text-[44px]">Try it with your real bills</h2>
         <p class="mt-3 text-base text-on-blue-muted sm:text-lg">Add a few by hand or import your spreadsheet, then let the daily digest keep watch.</p>
       </div>
-      <a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=faq`} class="btn mt-2 bg-inverse text-[17px] text-on-inverse hover:opacity-90 lg:mt-0">Start tracking free</a>
+      <AppCta label="Start tracking free" campaign="faq" class="btn mt-2 bg-inverse text-[17px] text-on-inverse hover:opacity-90 lg:mt-0" />
     </div>
   </section>
 </Base>
