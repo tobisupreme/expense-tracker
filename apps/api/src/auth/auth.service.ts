@@ -17,6 +17,7 @@ import { MailService } from '../mail/mail.service';
 import * as templates from '../mail/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { createUserWithDefaults } from '../users/users';
+import { sharedDomain } from './shared-domain';
 import { hashToken, newToken } from './tokens';
 
 export const REFRESH_COOKIE = 'rt';
@@ -40,14 +41,13 @@ export const refreshCookieOptions: CookieOptions = {
  * "Sign in". Lives on the site's domain so both the site and the app's subdomains can see it.
  */
 const SIGNED_IN_COOKIE = 'signed_in';
-const siteHost = new URL(env.SITE_URL).hostname;
-// ponytail: assumes the site is on the parent domain of the API (example.com / api.example.com);
-// a www. site would need this cookie on the apex instead.
 const signedInCookieOptions: CookieOptions = {
   secure: env.NODE_ENV === 'production',
   sameSite: 'lax',
   path: '/',
-  domain: siteHost === 'localhost' ? undefined : siteHost, // browsers reject Domain=localhost; host-only is shared across ports
+  // The API can only set a cookie on its own domain or a parent of it, so the hint goes on the
+  // domain the site and API share. Locally that's none: host-only cookies are shared across ports.
+  domain: sharedDomain(env.SITE_URL, env.API_URL),
 };
 
 export function clearSessionCookies(res: Response) {
