@@ -16,5 +16,5 @@ export function sharedDomain(firstUrl: string, secondUrl: string): string | unde
   }
   // ponytail: "two labels" stands in for the public-suffix list; a co.uk-style suffix would
   // pass here and the browser would reject the cookie, same as today.
-  return shared.length >= 2 ? shared.reverse().join('.') : undefined;
+  return shared.length >= 2 ? shared.toReversed().join('.') : undefined;
 }
