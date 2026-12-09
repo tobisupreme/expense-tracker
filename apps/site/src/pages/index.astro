@@ -1,10 +1,9 @@
 ---
+import AppCta from '../components/AppCta.astro';
 import BillRun from '../components/BillRun.astro';
 import Icon, { type IconName } from '../components/Icon.astro';
 import Base from '../layouts/Base.astro';
 
-const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173';
-const cta = `${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=home`;
 const site = Astro.site!.toString().replace(/\/$/, '');
 const features: [string, string, IconName][] = [
   ['Past-due at a glance', 'Every bill you missed, oldest first, with how many periods have slipped by. One click to mark it paid.', 'alarm-clock'],
@@ -36,7 +35,7 @@ const features: [string, string, IconName][] = [
           Track rent, subscriptions and one-off bills in one place. See what’s due, what you missed and what’s coming, and get a reminder before it slips.
         </p>
         <div class="flex flex-col gap-2.5 sm:flex-row sm:gap-3">
-          <a href={cta} class="btn-primary text-[17px]">Start tracking free</a>
+          <AppCta label="Start tracking free" campaign="home" class="btn-primary text-[17px]" />
           <a href="/features" class="btn-secondary text-[17px]">See features</a>
         </div>
       </div>
@@ -73,7 +72,7 @@ const features: [string, string, IconName][] = [
         <h2 class="display text-[34px] text-on-spotlight sm:text-5xl lg:text-[56px]">Import your spreadsheet in under two minutes</h2>
         <p class="mt-3.5 text-base leading-relaxed text-on-spotlight-muted sm:text-[19px]">Bring the CSV you already have. Review it, then start getting reminders today.</p>
       </div>
-      <a href={cta} class="btn-primary mt-2 text-[17px] lg:mt-0">Create your account</a>
+      <AppCta label="Create your account" campaign="home" class="btn-primary mt-2 text-[17px] lg:mt-0" />
     </div>
   </section>
 </Base>

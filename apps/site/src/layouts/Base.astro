@@ -26,6 +26,8 @@ const nav = [
     <meta name="color-scheme" content="light dark" />
     <!-- Apply a saved light/dark choice before first paint; without it (or without JS) the site follows the system. -->
     <script is:inline>try{var s=localStorage.getItem('color-scheme');if(s==='light'||s==='dark')document.querySelector('meta[name="color-scheme"]').content=s}catch(e){}</script>
+    <!-- Signed in to the app? Swap sign-up links for dashboard links before first paint. The cookie is a hint, not a credential. -->
+    <script is:inline>if(/(?:^|; )signed_in=1(?:;|$)/.test(document.cookie))document.documentElement.dataset.signedIn=''</script>
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
@@ -53,15 +55,16 @@ const nav = [
         {nav.map((l) => (
           <a href={l.href} aria-current={path === l.href ? 'page' : undefined} class="hidden font-medium hover:text-blue-text aria-[current=page]:text-blue-text sm:inline">{l.label}</a>
         ))}
-        <a href={`${appUrl}/login`} class="font-medium hover:text-blue-text">Sign in</a>
-        <a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=nav`} class="btn-primary hidden px-[18px] py-2.5 text-[15px] sm:inline-flex">Get started</a>
+        <a href={`${appUrl}/login`} class="signed-out font-medium hover:text-blue-text">Sign in</a>
+        <a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=nav`} class="signed-out btn-primary hidden px-[18px] py-2.5 text-[15px] sm:inline-flex">Get started</a>
+        <a href={`${appUrl}/`} class="signed-in btn-primary px-[18px] py-2.5 text-[15px]">Dashboard</a>
         <details class="relative sm:hidden">
           <summary class="-m-2 list-none p-2 [&::-webkit-details-marker]:hidden" aria-label="Menu">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
           </summary>
           <div class="absolute right-0 z-10 mt-3 flex w-56 flex-col gap-1 rounded-2xl border border-line bg-raised p-2">
             {nav.map((l) => <a href={l.href} class="rounded-xl px-3 py-2.5 font-medium hover:bg-canvas">{l.label}</a>)}
-            <a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=nav`} class="btn-primary mt-1 py-2.5">Get started</a>
+            <a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=nav`} class="signed-out btn-primary mt-1 py-2.5">Get started</a>
           </div>
         </details>
       </nav>

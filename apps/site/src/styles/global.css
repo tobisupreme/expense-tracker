@@ -26,6 +26,10 @@ body {
   .btn-primary { @apply btn bg-blue text-on-blue hover:brightness-110; }
   .btn-secondary { @apply btn border border-line text-ink hover:bg-canvas; }
 
+  /* Signed-in swap: <html data-signed-in> is set before paint when the API's `signed_in` cookie is present. */
+  html[data-signed-in] .signed-out,
+  html:not([data-signed-in]) .signed-in { display: none !important; }
+
   /* Long-form legal text. */
   .prose-legal h2 { @apply mt-12 mb-3 scroll-mt-24 font-display text-2xl font-extrabold tracking-tight; }
   .prose-legal p,

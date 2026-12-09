@@ -1,0 +1,14 @@
+---
+// A sign-up link that becomes a dashboard link for visitors who are already signed in.
+// Both links are in the HTML; CSS shows one based on <html data-signed-in> (set in Base.astro).
+interface Props {
+  label: string;
+  campaign: string; // utm_campaign for the sign-up link
+  signedInLabel?: string;
+  class?: string;
+}
+const { label, campaign, signedInLabel = 'Go to dashboard', class: className } = Astro.props;
+const appUrl = import.meta.env.PUBLIC_APP_URL ?? 'http://localhost:5173';
+---
+<a href={`${appUrl}/register?utm_source=site&utm_medium=cta&utm_campaign=${campaign}`} class:list={[className, 'signed-out']}>{label}</a>
+<a href={`${appUrl}/`} class:list={[className, 'signed-in']}>{signedInLabel}</a>
