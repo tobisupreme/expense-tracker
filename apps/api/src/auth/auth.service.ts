@@ -35,6 +35,26 @@ export const refreshCookieOptions: CookieOptions = {
   domain: env.COOKIE_DOMAIN,
 };
 
+/**
+ * Not a credential: a readable "1" the marketing site checks to show "Dashboard" instead of
+ * "Sign in". Lives on the site's domain so both the site and the app's subdomains can see it.
+ */
+const SIGNED_IN_COOKIE = 'signed_in';
+const siteHost = new URL(env.SITE_URL).hostname;
+// ponytail: assumes the site is on the parent domain of the API (example.com / api.example.com);
+// a www. site would need this cookie on the apex instead.
+const signedInCookieOptions: CookieOptions = {
+  secure: env.NODE_ENV === 'production',
+  sameSite: 'lax',
+  path: '/',
+  domain: siteHost === 'localhost' ? undefined : siteHost, // browsers reject Domain=localhost; host-only is shared across ports
+};
+
+export function clearSessionCookies(res: Response) {
+  res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+  res.clearCookie(SIGNED_IN_COOKIE, signedInCookieOptions);
+}
+
 export function toUserDto(u: DbUser): User {
   return {
     id: u.id,
@@ -82,6 +102,7 @@ export class AuthService {
       data: { userId: user.id, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + REFRESH_TTL_MS) },
     });
     res.cookie(REFRESH_COOKIE, token, { ...refreshCookieOptions, maxAge: REFRESH_TTL_MS });
+    res.cookie(SIGNED_IN_COOKIE, '1', { ...signedInCookieOptions, maxAge: REFRESH_TTL_MS });
     await this.prisma.userActivity.upsert({
       where: { userId_day: { userId: user.id, day: new Date(todayIn(user.timezone)) } },
       create: { userId: user.id, day: new Date(todayIn(user.timezone)) },
@@ -92,6 +113,7 @@ export class AuthService {
 
   async refresh(token: string | undefined, res: Response): Promise<AuthResponse> {
     if (!token) {
+      clearSessionCookies(res); // no session, so drop a stale "signed in" hint too
       this.audit('refresh', 'failure', { reason: 'no_session_cookie' }); // normal for a signed-out visitor
       throw new UnauthorizedException();
     }
@@ -101,6 +123,7 @@ export class AuthService {
     });
     const reason = !row ? 'unknown_token' : row.revokedAt ? 'revoked_token' : row.expiresAt < new Date() ? 'expired_token' : null;
     if (reason) {
+      clearSessionCookies(res);
       this.audit('refresh', 'failure', { reason, userId: row?.userId });
       throw new UnauthorizedException();
     }
@@ -108,6 +131,7 @@ export class AuthService {
     if (row!.rotatedAt && Date.now() - row!.rotatedAt.getTime() > ROTATION_GRACE_MS) {
       // A rotated token came back long after rotation: assume it was stolen. Kill every session.
       await this.revokeAll(row!.userId);
+      clearSessionCookies(res);
       this.audit('refresh', 'failure', { reason: 'reuse_detected', userId: row!.userId });
       this.log.warn({ userId: row!.userId }, 'refresh token reuse detected: all sessions revoked');
       throw new UnauthorizedException();
@@ -126,7 +150,7 @@ export class AuthService {
         data: { revokedAt: new Date() },
       });
     }
-    res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+    clearSessionCookies(res);
   }
 
   revokeAll(userId: string) {
