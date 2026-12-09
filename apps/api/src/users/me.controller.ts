@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Patch, Po
 import argon2 from 'argon2';
 import type { Response } from 'express';
 import { ChangePasswordRequest, DeleteMeRequest, UpdateMeRequest } from 'shared';
-import { REFRESH_COOKIE, refreshCookieOptions, toUserDto } from '../auth/auth.service';
+import { clearSessionCookies, toUserDto } from '../auth/auth.service';
 import { UserId } from '../common/auth.decorators';
 import { ZodPipe } from '../common/zod.pipe';
 import { PrismaService } from '../prisma/prisma.service';
@@ -43,6 +43,6 @@ export class MeController {
     @Res({ passthrough: true }) res: Response,
   ) {
     await this.prisma.user.delete({ where: { id: userId } }); // FK cascades remove all user data
-    res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+    clearSessionCookies(res);
   }
 }
