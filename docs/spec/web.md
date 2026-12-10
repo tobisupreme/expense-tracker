@@ -8,7 +8,7 @@
 - Inputs are native: `<input type="date">`, `<select>` and `<input inputmode="decimal">` for amounts.
 - The layout is responsive and mobile-first. Accessibility basics are required: labels on every input, visible focus, and status that isn't conveyed by color alone (badges carry text).
 - On phones and tablets, navigation is a floating glass pill at the bottom (Home, Expenses, Calendar, More), with Add as a separate blue circle on its right. It's hidden on the add/edit form.
-- It installs as a web app: `public/manifest.webmanifest` (standalone, short name "Expenses") with the "bill run" icon. `favicon.svg` is the source; the PNGs (192, 512, maskable 512, 180 apple-touch, 32 favicon) are rendered from it. `viewport-fit=cover` lets the page run under the home indicator, so anything fixed to the bottom pads with `env(safe-area-inset-bottom)`.
+- It installs as a web app: `public/manifest.webmanifest` (standalone, short name "Expenses") with the "bill run" icon (for the festive season, today wears a Santa hat under falling snow; revert this commit in January). `favicon.svg` is the source; the PNGs (192, 512, maskable 512, 180 apple-touch, 32 favicon) are rendered from it. `viewport-fit=cover` lets the page run under the home indicator, so anything fixed to the bottom pads with `env(safe-area-inset-bottom)`.
 
 ## Auth handling
 - The access token is held in memory in a module-level variable.
