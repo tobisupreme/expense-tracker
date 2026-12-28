@@ -105,12 +105,11 @@ export function filterExpenses(expenses: Expense[], query: z.output<typeof Expen
     if (!right.nextDueDate) return -1;
     return direction * left.nextDueDate.localeCompare(right.nextDueDate);
   };
-  const compare =
-    query.sort === 'amount'
-      ? (left: Expense, right: Expense) => direction * (left.amountMinor - right.amountMinor)
-      : query.sort === 'name'
-        ? (left: Expense, right: Expense) => direction * byName(left, right)
-        : byDueDate;
+  const compare = {
+    amount: (left: Expense, right: Expense) => direction * (left.amountMinor - right.amountMinor),
+    name: (left: Expense, right: Expense) => direction * byName(left, right),
+    nextDueDate: byDueDate,
+  }[query.sort];
   return expenses
     .filter(
       (expense) =>
