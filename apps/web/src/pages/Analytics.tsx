@@ -171,10 +171,10 @@ export function Analytics() {
                     rows={s.expectedVsActual.map((r) => {
                       const pct = Math.round(((r.actualAvgMinor - r.expectedMinor) / r.expectedMinor) * 100);
                       return [
-                        <Link className="hover:underline" to={`/expenses/${r.expenseId}`}>{r.name}</Link>,
+                        <Link key="name" className="hover:underline" to={`/expenses/${r.expenseId}`}>{r.name}</Link>,
                         fmt(r.expectedMinor),
                         fmt(r.actualAvgMinor),
-                        <span className="inline-flex items-center gap-1 font-semibold text-ink">
+                        <span key="diff" className="inline-flex items-center gap-1 font-semibold text-ink">
                           <Arrow up={pct > 0} />
                           <span className="sr-only">{pct > 0 ? 'Up' : 'Down'}</span>
                           {Math.abs(pct)}%
