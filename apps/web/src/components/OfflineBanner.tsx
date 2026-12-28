@@ -10,12 +10,13 @@ export function OfflineBanner() {
   if (online) return null;
 
   return (
-    <div role="status" className="flex items-start gap-3 rounded-2xl bg-canvas px-4 py-3.5 text-[15px] text-text sm:px-5">
+    // <output> is a status live region; it takes phrasing content only, hence the span.
+    <output className="flex items-start gap-3 rounded-2xl bg-canvas px-4 py-3.5 text-[15px] text-text sm:px-5">
       <Icon name="wifi-off" size={20} className="mt-0.5 text-muted" />
-      <p className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1">
         <span className="font-semibold text-ink">You're offline.</span>{' '}
         You're seeing what was saved on this device. Changes need a connection for now.
-      </p>
-    </div>
+      </span>
+    </output>
   );
 }

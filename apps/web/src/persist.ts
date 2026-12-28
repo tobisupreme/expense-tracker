@@ -17,7 +17,7 @@ function openDatabase() {
     const request = indexedDB.open('expense-tracker', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('kv');
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error ?? new Error('Could not open IndexedDB'));
   });
   return database;
 }
@@ -27,15 +27,19 @@ async function inStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectSto
   return new Promise((resolve, reject) => {
     const request = action(opened.transaction('kv', mode).objectStore('kv'));
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
   });
 }
 
 /** IndexedDB, not localStorage: it doesn't block the main thread and its quota is far larger. */
 const indexedDbStorage = {
   getItem: async (key: string) => (await inStore<string | undefined>('readonly', (store) => store.get(key))) ?? null,
-  setItem: async (key: string, value: string) => void (await inStore('readwrite', (store) => store.put(value, key))),
-  removeItem: async (key: string) => void (await inStore('readwrite', (store) => store.delete(key))),
+  setItem: async (key: string, value: string) => {
+    await inStore('readwrite', (store) => store.put(value, key));
+  },
+  removeItem: async (key: string) => {
+    await inStore('readwrite', (store) => store.delete(key));
+  },
 };
 
 export const persister = createAsyncStoragePersister({ storage: indexedDbStorage, key: 'query-cache' });
