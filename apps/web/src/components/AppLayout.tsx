@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth';
+import { useOutboxSync } from '../outbox';
 import { ColorSchemeSwitcher } from './ColorSchemeSwitcher';
 import { QuickAddSheet, type QuickAddHandle } from './QuickAddSheet';
 import { Icon, type IconName } from './Icon';
@@ -23,6 +24,7 @@ const isFocusPage = (path: string) => /^\/expenses\/(new|[^/]+\/edit)$/.test(pat
 
 export function AppLayout() {
   const { user, signOut } = useAuth();
+  useOutboxSync(user?.id);
   const { pathname } = useLocation();
   const secondary = [
     { to: '/import', label: 'Import', icon: 'file-spreadsheet' as IconName },

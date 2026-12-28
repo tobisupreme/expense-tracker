@@ -18,6 +18,7 @@ import {
 } from 'shared';
 import { api } from './api';
 import { useAuth } from './auth';
+import { pendingRows, useOutbox } from './outbox';
 
 export type Taxonomy = 'categories' | 'payment-methods';
 
@@ -44,6 +45,23 @@ const allPayments = {
 // Not expense-bits' useToday: that module imports this one.
 const useToday = () => todayIn(useAuth().user!.timezone);
 
+/** What's queued on this device (outbox.ts), as the rows it will become once the API confirms it. */
+function usePending() {
+  const queued = useOutbox(useAuth().user?.id);
+  const categories = useTaxonomy('categories').data;
+  const paymentMethods = useTaxonomy('payment-methods').data;
+  return pendingRows(queued, categories, paymentMethods);
+}
+
+/** The API's rows plus the pending ones it doesn't have yet (`key` matches a pending row to its confirmed one). */
+const withPending = <Row,>(rows: Row[], pending: Row[], key: (row: Row) => string) => {
+  const confirmed = new Set(rows.map(key));
+  return [...rows, ...pending.filter((row) => !confirmed.has(key(row)))];
+};
+const byId = (row: { id: string }) => row.id;
+// A pending payment's id is made up; the expense it pays is what the API's copy shares with it.
+const byExpense = (payment: Payment) => payment.expenseId;
+
 /** The cached list may be days old: missed periods are counted again for today. */
 const asOf = (expenses: Expense[], today: string) =>
   expenses.map((expense) => ({ ...expense, missedPeriods: missedPeriodsOf(expense, today) }));
@@ -51,16 +69,22 @@ const asOf = (expenses: Expense[], today: string) =>
 /** Query-string filters as the Expenses page keeps them; anything invalid falls back to the defaults. */
 export const useExpenses = (params: Record<string, string | undefined> = {}) => {
   const today = useToday();
+  const pending = usePending();
   const parsed = ExpenseListQuery.safeParse(params);
   const query = parsed.success ? parsed.data : ExpenseListQuery.parse({});
-  return useQuery({ ...allExpenses, select: (expenses) => filterExpenses(asOf(expenses, today), query) });
+  return useQuery({
+    ...allExpenses,
+    select: (expenses) => filterExpenses(asOf(withPending(expenses, pending.expenses, byId), today), query),
+  });
 };
 
 export const useExpense = (id: string | undefined) => {
   const today = useToday();
+  const pending = usePending();
   return useQuery({
     ...allExpenses,
-    select: (expenses) => asOf(expenses.filter((expense) => expense.id === id), today)[0],
+    select: (expenses) =>
+      asOf(withPending(expenses, pending.expenses, byId).filter((expense) => expense.id === id), today)[0],
   });
 };
 
@@ -71,11 +95,12 @@ export const usePayments = (params: Record<string, string | undefined> = {}, ena
   const parsed = PaymentListQuery.safeParse(params);
   // A malformed id or date (e.g. a hand-edited URL) matches nothing rather than crashing the page.
   const { expenseId, from, to } = parsed.success ? parsed.data : { expenseId: 'none', from: undefined, to: undefined };
+  const pending = usePending();
   return useQuery({
     ...allPayments,
     enabled,
     select: (payments) =>
-      payments
+      withPending(payments, pending.payments, byExpense)
         .filter(
           (payment) =>
             (!expenseId || payment.expenseId === expenseId) &&
@@ -90,9 +115,10 @@ export const usePayments = (params: Record<string, string | undefined> = {}, ena
 function useMoney() {
   const expenses = useQuery(allExpenses);
   const payments = useQuery(allPayments);
+  const pending = usePending();
   return {
-    expenses: expenses.data,
-    payments: payments.data,
+    expenses: expenses.data && withPending(expenses.data, pending.expenses, byId),
+    payments: payments.data && withPending(payments.data, pending.payments, byExpense),
     isPending: expenses.isPending || payments.isPending,
   };
 }

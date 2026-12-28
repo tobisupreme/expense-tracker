@@ -32,7 +32,7 @@ async function inStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectSto
 }
 
 /** IndexedDB, not localStorage: it doesn't block the main thread and its quota is far larger. */
-const indexedDbStorage = {
+export const indexedDbStorage = {
   getItem: async (key: string) => (await inStore<string | undefined>('readonly', (store) => store.get(key))) ?? null,
   setItem: async (key: string, value: string) => {
     await inStore('readwrite', (store) => store.put(value, key));

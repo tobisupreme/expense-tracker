@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service';
 import { ExpensesService } from './expenses.service';
@@ -85,5 +85,43 @@ describe('ExpensesService.update kind switching', () => {
     await expect(
       service.update('user-1', 'expense-1', { kind: 'one_off', schedule: { unit: 'month', count: 1 } }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('ExpensesService.create with a client id', () => {
+  const input = { id: 'expense-1', kind: 'one_off', name: 'Taxi', amountMinor: 5_000, currency: 'NGN', autoRenew: false, status: 'active' } as const;
+
+  /** findUnique answers from `stored` in turn; create fails with `createError` when given. */
+  function serviceFor(stored: (ExpenseRow | null)[], createError?: { code: string }) {
+    let inserts = 0;
+    const prisma = {
+      expense: {
+        findUnique: async () => stored.shift() ?? null,
+        create: async () => {
+          inserts += 1;
+          if (createError) throw createError;
+          return row({ kind: 'one_off', intervalUnit: null, intervalCount: null, anchorDay: null });
+        },
+      },
+      user: { findUniqueOrThrow: async () => ({ timezone: 'UTC' }) },
+    } as unknown as PrismaService;
+    return { service: new ExpensesService(prisma), inserts: () => inserts };
+  }
+
+  it('returns the row a previous attempt created instead of adding another', async () => {
+    const { service, inserts } = serviceFor([row({})]);
+    expect((await service.create('user-1', input)).id).toBe('expense-1');
+    expect(inserts()).toBe(0);
+  });
+
+  it('refuses an id that belongs to someone else', async () => {
+    const { service } = serviceFor([row({ userId: 'user-2' })]);
+    await expect(service.create('user-1', input)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('returns the winner when two attempts race', async () => {
+    const { service, inserts } = serviceFor([null, row({})], { code: 'P2002' });
+    expect((await service.create('user-1', input)).id).toBe('expense-1');
+    expect(inserts()).toBe(1);
   });
 });

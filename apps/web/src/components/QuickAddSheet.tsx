@@ -1,11 +1,11 @@
 import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { useNavigate } from 'react-router';
-import { isCurrency, parseAmount, PRESETS, type Expense, type IntervalUnit } from 'shared';
-import { api, ApiError } from '../api';
+import { isCurrency, parseAmount, PRESETS, type IntervalUnit } from 'shared';
+import { ApiError } from '../api';
 import { useAuth } from '../auth';
 import { lastCurrency, rememberCurrency } from '../format';
 import type { Draft } from '../pages/ExpenseForm';
-import { useInvalidateMoney } from '../queries';
+import { addExpense } from '../outbox';
 import { AmountInput } from './AmountInput';
 import { dayDate, summarySentence, useToday } from './expense-bits';
 import { Icon } from './Icon';
@@ -52,7 +52,6 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const today = useToday();
-  const invalidate = useInvalidateMoney();
   const [entry, setEntry] = useState(blank);
   const [error, setError] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(false);
@@ -149,17 +148,17 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
     setPending(true);
     setError(null);
     try {
-      const saved = await api<Expense>('/expenses', {
-        method: 'POST',
-        body: oneOff
+      // Queued on the device and shown at once; it syncs in the background, offline or not.
+      const id = addExpense(
+        user!.id,
+        oneOff
           ? { kind: 'one_off', name: entry.name, amountMinor, currency, ...(paidOn ? { paidOn } : { nextDueDate: due || null }) }
           : { kind: 'recurring', name: entry.name, amountMinor, currency, nextDueDate: due || null, schedule },
-      });
+      );
       rememberCurrency(currency);
-      await invalidate();
       setEntry(blank());
       slideClosed();
-      navigate(`/expenses/${saved.id}`);
+      navigate(`/expenses/${id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError(0, 'Network error'));
     } finally {

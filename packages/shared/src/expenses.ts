@@ -29,6 +29,8 @@ const ExpenseFields = z.object({
 // Defaults apply on create only. (On ExpenseFields they would survive .partial() and silently
 // overwrite autoRenew/status on every PATCH.)
 const CreateFields = ExpenseFields.extend({
+  // Chosen by the client when it adds an expense offline, so a retried create returns the same row.
+  id: z.uuid().optional(),
   autoRenew: z.boolean().default(false),
   status: ExpenseStatus.default('active'),
 });

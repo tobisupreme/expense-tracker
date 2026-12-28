@@ -3,6 +3,7 @@ import { addDays, describeSchedule, parseAmount, toDecimalString, todayIn, type 
 import { ApiError } from '../api';
 import { useAuth } from '../auth';
 import { longDate, money } from '../format';
+import { useOutbox } from '../outbox';
 import { usePay, useSkip, useUndoPayment } from '../queries';
 import { useToast } from './Toast';
 import { Alert, Button, Field, Pill, type PillTone } from './ui';
@@ -100,7 +101,15 @@ export function statusOf(e: Expense, today: string): { tone: PillTone; label: st
 
 export function StatusPill({ e, today }: { e: Expense; today: string }) {
   const s = statusOf(e, today);
-  return <Pill tone={s.tone}>{s.label}</Pill>;
+  // Added on this device and not confirmed by the API yet (outbox.ts).
+  const queued = useOutbox(useAuth().user?.id).find((entry) => entry.id === e.id);
+  if (!queued) return <Pill tone={s.tone}>{s.label}</Pill>;
+  return (
+    <span className="inline-flex flex-wrap gap-1.5">
+      <Pill tone={queued.error ? 'overdue' : 'info'}>{queued.error ? 'Not saved' : 'Not synced'}</Pill>
+      <Pill tone={s.tone}>{s.label}</Pill>
+    </span>
+  );
 }
 
 export const scheduleLabel = (e: Expense) => (e.schedule ? describeSchedule(e.schedule.unit, e.schedule.count) : 'One-off');
