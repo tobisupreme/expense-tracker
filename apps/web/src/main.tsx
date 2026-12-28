@@ -9,8 +9,8 @@ import './index.css';
 // Native <input switch> is Safari-only. The polyfill fetches its stylesheet relative to its own URL,
 // which doesn't exist after bundling, so let Vite ship the CSS alongside it.
 if (!('switch' in HTMLInputElement.prototype)) {
-  import('input-switch-polyfill/input-switch-polyfill.css');
-  import('input-switch-polyfill');
+  void import('input-switch-polyfill/input-switch-polyfill.css');
+  void import('input-switch-polyfill');
 }
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });

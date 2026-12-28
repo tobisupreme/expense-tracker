@@ -78,7 +78,7 @@ export function Import() {
                 onDrop={(e) => {
                   e.preventDefault();
                   setDragging(false);
-                  upload(e.dataTransfer.files[0]);
+                  void upload(e.dataTransfer.files[0]);
                 }}
               >
                 <div className="flex flex-col items-center gap-4 rounded-[20px] border-2 border-dashed border-on-blue-line px-6 py-10 text-center sm:px-10 sm:py-16">
