@@ -16,7 +16,8 @@ export function ExpenseDetail() {
   const expense = useExpense(id);
   const payments = usePayments({ expenseId: id });
 
-  if (expense.isPending) return <p className="text-muted">Loading…</p>;
+  // Not in the saved list yet (e.g. added on another device): wait for the refetch before saying so.
+  if (expense.isPending || (!expense.data && expense.isFetching)) return <p className="text-muted">Loading…</p>;
   if (!expense.data)
     return (
       <p className="text-text">

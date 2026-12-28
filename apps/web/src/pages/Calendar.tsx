@@ -5,17 +5,15 @@ import classicThemePlugin from '@fullcalendar/react/themes/classic';
 import '@fullcalendar/react/skeleton.css';
 import '@fullcalendar/react/themes/classic/theme.css';
 import './calendar.css';
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { todayIn, type CalendarEvent } from 'shared';
-import { api } from '../api';
 import { useAuth } from '../auth';
 import { PayActions } from '../components/expense-bits';
 import { Icon } from '../components/Icon';
 import { PageHeader, Pill, SelectField } from '../components/ui';
 import { longDate, money } from '../format';
-import { useExpense } from '../queries';
+import { useCalendarEvents, useExpense } from '../queries';
 
 const VIEW_KEY = 'calendarView';
 const VIEWS = [
@@ -71,12 +69,7 @@ export function CalendarPage() {
   // ?date=YYYY-MM-DD (from the dashboard's band) opens on that day and marks it.
   const picked = useSearchParams()[0].get('date')?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0];
 
-  const events = useQuery({
-    queryKey: ['calendar', range],
-    queryFn: () => api<CalendarEvent[]>(`/calendar/events?from=${range!.from}&to=${range!.to}`),
-    enabled: !!range,
-    placeholderData: (prev) => prev, // keep the old month visible while the next loads
-  });
+  const events = useCalendarEvents(range);
 
   const all = events.data ?? [];
   const currencies = [...new Set(all.map((e) => e.currency))];

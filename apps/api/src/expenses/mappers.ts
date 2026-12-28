@@ -1,4 +1,4 @@
-import { annualEquivalent, missedPeriods, monthlyEquivalent, type Expense, type Payment } from 'shared';
+import { annualEquivalent, missedPeriodsOf, monthlyEquivalent, type Expense, type Payment } from 'shared';
 import { fromDbDate, fromDbDateOrNull } from '../common/dates';
 import type { Prisma } from '../generated/prisma/client';
 
@@ -16,8 +16,6 @@ export function toExpenseDto(e: ExpenseRow, today: string): Expense {
   const schedule = scheduleOf(e);
   const next = fromDbDateOrNull(e.nextDueDate);
   const amount = Number(e.amountMinor);
-  let missed = 0;
-  if (next && !e.settledAt && next < today) missed = schedule ? missedPeriods(next, today, schedule) : 1;
   return {
     id: e.id,
     kind: e.kind,
@@ -32,7 +30,7 @@ export function toExpenseDto(e: ExpenseRow, today: string): Expense {
     notes: e.notes,
     schedule,
     nextDueDate: next,
-    missedPeriods: missed,
+    missedPeriods: missedPeriodsOf({ nextDueDate: next, settledAt: e.settledAt, schedule }, today),
     monthlyEquivalentMinor: schedule ? monthlyEquivalent(amount, schedule.unit, schedule.count) : null,
     annualEquivalentMinor: schedule ? annualEquivalent(amount, schedule.unit, schedule.count) : null,
     settledAt: e.settledAt?.toISOString() ?? null,

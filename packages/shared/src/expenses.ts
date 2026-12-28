@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isCurrency } from './money.js';
+import { missedPeriods, type Schedule } from './recurrence.js';
 
 export const IsoDate = z.iso.date(); // YYYY-MM-DD
 export const Currency = z.string().trim().toUpperCase().refine(isCurrency, 'Unknown currency code');
@@ -79,6 +80,47 @@ export const Expense = z.object({
   createdAt: z.string(),
 });
 export type Expense = z.infer<typeof Expense>;
+
+/**
+ * Periods owed beyond the next due date, as of `today` (the user's local date). A one-off past its
+ * date counts as one. Worked out on read, so a list cached days ago is still right today.
+ */
+export function missedPeriodsOf(
+  expense: { nextDueDate: string | null; settledAt: string | Date | null; schedule: Schedule | null },
+  today: string,
+): number {
+  if (!expense.nextDueDate || expense.settledAt || expense.nextDueDate >= today) return 0;
+  return expense.schedule ? missedPeriods(expense.nextDueDate, today, expense.schedule) : 1;
+}
+
+/** GET /expenses's filters and order, applied to a list already on the device. */
+export function filterExpenses(expenses: Expense[], query: z.output<typeof ExpenseListQuery>): Expense[] {
+  const needle = query.q?.toLowerCase();
+  const direction = query.order === 'desc' ? -1 : 1;
+  const byName = (left: Expense, right: Expense) => left.name.localeCompare(right.name);
+  // Undated expenses go last in either direction, as Postgres's NULLS LAST does on the API.
+  const byDueDate = (left: Expense, right: Expense) => {
+    if (left.nextDueDate === right.nextDueDate) return byName(left, right);
+    if (!left.nextDueDate) return 1;
+    if (!right.nextDueDate) return -1;
+    return direction * left.nextDueDate.localeCompare(right.nextDueDate);
+  };
+  const compare =
+    query.sort === 'amount'
+      ? (left: Expense, right: Expense) => direction * (left.amountMinor - right.amountMinor)
+      : query.sort === 'name'
+        ? (left: Expense, right: Expense) => direction * byName(left, right)
+        : byDueDate;
+  return expenses
+    .filter(
+      (expense) =>
+        (!query.status || expense.status === query.status) &&
+        (!query.kind || expense.kind === query.kind) &&
+        (!query.categoryId || expense.category?.id === query.categoryId) &&
+        (!needle || expense.name.toLowerCase().includes(needle) || !!expense.provider?.toLowerCase().includes(needle)),
+    )
+    .sort(compare);
+}
 
 export const PayRequest = z.object({
   paidOn: IsoDate.optional(),

@@ -1,34 +1,135 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Expense, NamedItem, PayRequest, PayResponse, Payment } from 'shared';
+import {
+  buildDashboard,
+  ExpenseListQuery,
+  filterExpenses,
+  missedPeriodsOf,
+  PaymentListQuery,
+  projectEvents,
+  todayIn,
+  type CalendarEvent,
+  type Dashboard,
+  type DashboardRange,
+  type Expense,
+  type NamedItem,
+  type PayRequest,
+  type PayResponse,
+  type Payment,
+} from 'shared';
 import { api } from './api';
+import { useAuth } from './auth';
 
 export type Taxonomy = 'categories' | 'payment-methods';
 
 export const useTaxonomy = (kind: Taxonomy) =>
   useQuery({ queryKey: [kind], queryFn: () => api<NamedItem[]>(`/${kind}`), staleTime: 60_000 });
 
-export const useExpenses = (params: Record<string, string | undefined> = {}) => {
-  const qs = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString();
-  return useQuery({ queryKey: ['expenses', qs], queryFn: () => api<Expense[]>(`/expenses${qs && `?${qs}`}`) });
+/*
+ * Every expense and every payment is fetched whole and kept on the device; each screen is worked out
+ * from those two lists with the API's own shared functions. A filter, a range or a page change never
+ * waits on the network, and a background refetch never blanks what's on screen.
+ * ponytail: whole lists; fetch payments for a recent window if a user's history gets large.
+ */
+const allExpenses = {
+  queryKey: ['expenses'],
+  queryFn: () => api<Expense[]>('/expenses'),
+  staleTime: 30_000,
+};
+const allPayments = {
+  queryKey: ['payments'],
+  queryFn: () => api<Payment[]>('/payments'),
+  staleTime: 30_000,
 };
 
-export const useExpense = (id: string | undefined) =>
-  useQuery({ queryKey: ['expense', id], queryFn: () => api<Expense>(`/expenses/${id}`), enabled: !!id });
+// Not expense-bits' useToday: that module imports this one.
+const useToday = () => todayIn(useAuth().user!.timezone);
+
+/** The cached list may be days old: missed periods are counted again for today. */
+const asOf = (expenses: Expense[], today: string) =>
+  expenses.map((expense) => ({ ...expense, missedPeriods: missedPeriodsOf(expense, today) }));
+
+/** Query-string filters as the Expenses page keeps them; anything invalid falls back to the defaults. */
+export const useExpenses = (params: Record<string, string | undefined> = {}) => {
+  const today = useToday();
+  const parsed = ExpenseListQuery.safeParse(params);
+  const query = parsed.success ? parsed.data : ExpenseListQuery.parse({});
+  return useQuery({ ...allExpenses, select: (expenses) => filterExpenses(asOf(expenses, today), query) });
+};
+
+export const useExpense = (id: string | undefined) => {
+  const today = useToday();
+  return useQuery({
+    ...allExpenses,
+    select: (expenses) => asOf(expenses.filter((expense) => expense.id === id), today)[0],
+  });
+};
+
+const newestFirst = (left: Payment, right: Payment) =>
+  right.paidOn.localeCompare(left.paidOn) || right.createdAt.localeCompare(left.createdAt);
 
 export const usePayments = (params: Record<string, string | undefined> = {}, enabled = true) => {
-  const qs = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString();
-  return useQuery({ queryKey: ['payments', qs], queryFn: () => api<Payment[]>(`/payments${qs && `?${qs}`}`), enabled });
+  const parsed = PaymentListQuery.safeParse(params);
+  // A malformed id or date (e.g. a hand-edited URL) matches nothing rather than crashing the page.
+  const { expenseId, from, to } = parsed.success ? parsed.data : { expenseId: 'none', from: undefined, to: undefined };
+  return useQuery({
+    ...allPayments,
+    enabled,
+    select: (payments) =>
+      payments
+        .filter(
+          (payment) =>
+            (!expenseId || payment.expenseId === expenseId) &&
+            (!from || payment.paidOn >= from) &&
+            (!to || payment.paidOn <= to),
+        )
+        .sort(newestFirst),
+  });
 };
+
+/** Both lists, for views that need expenses and payments together. */
+function useMoney() {
+  const expenses = useQuery(allExpenses);
+  const payments = useQuery(allPayments);
+  return {
+    expenses: expenses.data,
+    payments: payments.data,
+    isPending: expenses.isPending || payments.isPending,
+  };
+}
+
+/** No range: the user's Settings default. */
+export function useDashboard(range: DashboardRange | undefined, weekStart: number) {
+  const { user } = useAuth();
+  const today = useToday();
+  const { expenses, payments, isPending } = useMoney();
+  let data: Dashboard | undefined;
+  if (expenses && payments) {
+    const kindOf = new Map(expenses.map((expense) => [expense.id, expense.kind]));
+    data = buildDashboard({
+      expenses: asOf(expenses, today),
+      payments: payments.map((payment) => ({ ...payment, kind: kindOf.get(payment.expenseId) ?? 'recurring' })),
+      today,
+      range: range ?? user!.dashboardRange,
+      weekStart,
+      leadDays: user!.leadDays,
+    });
+  }
+  return { data, isPending };
+}
+
+/** Due dates and payments between two dates (inclusive), as the calendar shows them. */
+export function useCalendarEvents(window: { from: string; to: string } | null) {
+  const today = useToday();
+  const { expenses, payments, isPending } = useMoney();
+  const data: CalendarEvent[] | undefined =
+    expenses && payments && window ? projectEvents(asOf(expenses, today), payments, today, window.from, window.to) : undefined;
+  return { data, isPending };
+}
 
 /** Anything that changes an expense or payment refreshes every view of them. */
 export function useInvalidateMoney() {
   const qc = useQueryClient();
-  return () =>
-    Promise.all(
-      ['expenses', 'expense', 'payments', 'dashboard', 'calendar', 'analytics'].map((k) =>
-        qc.invalidateQueries({ queryKey: [k] }),
-      ),
-    );
+  return () => Promise.all(['expenses', 'payments', 'analytics'].map((key) => qc.invalidateQueries({ queryKey: [key] })));
 }
 
 export function usePay() {
