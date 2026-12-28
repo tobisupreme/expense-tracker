@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bucketize, committedTotals, DashboardQuery, periodOf, spentTotals } from './dashboard.js';
-import type { Expense } from './expenses.js';
+import { bucketize, buildDashboard, committedTotals, DashboardQuery, periodOf, spentTotals } from './dashboard.js';
+import { ExpenseListQuery, filterExpenses, missedPeriodsOf, type Expense } from './expenses.js';
 
 const e = (name: string, nextDueDate: string | null, extra: Partial<Expense> = {}): Expense => ({
   id: name, kind: 'recurring', name, category: null, provider: null, amountMinor: 100, currency: 'NGN',
@@ -101,5 +101,72 @@ describe('DashboardQuery', () => {
     expect(DashboardQuery.parse({ range: 'two_weeks', weekStart: '7' })).toEqual({ range: 'two_weeks', weekStart: 7 });
     expect(DashboardQuery.safeParse({ weekStart: '0' }).success).toBe(false);
     expect(DashboardQuery.safeParse({ range: 'year' }).success).toBe(false);
+  });
+});
+
+describe('buildDashboard (today = 2026-11-03, month)', () => {
+  const dashboard = buildDashboard({
+    expenses: [e('Rent', '2026-11-01'), e('Gym', '2026-11-20'), e('Old', '2026-11-05', { status: 'cancelled' })],
+    payments: [
+      { paidOn: '2026-10-31', currency: 'NGN', amountMinor: 999, kind: 'recurring' }, // before the period
+      { paidOn: '2026-11-02', currency: 'NGN', amountMinor: 300, kind: 'one_off' },
+      { paidOn: '2026-11-04', currency: 'NGN', amountMinor: 999, kind: 'recurring' }, // after today
+    ],
+    today: '2026-11-03',
+    range: 'month',
+    weekStart: 1,
+    leadDays: 3,
+  });
+
+  it('buckets active expenses up to the end of the period', () => {
+    expect(dashboard.pastDue.map((expense) => expense.name)).toEqual(['Rent']);
+    expect(dashboard.upcoming.map((expense) => expense.name)).toEqual(['Gym']);
+    expect(dashboard.upcomingDays).toBe(27);
+  });
+
+  it('counts only payments from the period start to today', () => {
+    expect(dashboard.spent).toEqual([{ currency: 'NGN', totalMinor: 300, billsMinor: 0, oneOffMinor: 300 }]);
+  });
+});
+
+describe('filterExpenses', () => {
+  const list = [
+    e('Water', '2026-12-01', { provider: 'Lagos Water', amountMinor: 50 }),
+    e('Spotify', null, { amountMinor: 300 }),
+    e('Rent', '2026-11-01', { amountMinor: 900, category: { id: 'housing', name: 'Housing' } }),
+    e('Gym', '2026-11-15', { status: 'paused', amountMinor: 200 }),
+  ];
+  const names = (query: Record<string, string>) =>
+    filterExpenses(list, ExpenseListQuery.parse(query)).map((expense) => expense.name);
+
+  it('orders by due date with undated last in both directions', () => {
+    expect(names({})).toEqual(['Rent', 'Gym', 'Water', 'Spotify']);
+    expect(names({ order: 'desc' })).toEqual(['Water', 'Gym', 'Rent', 'Spotify']);
+  });
+
+  it('orders by amount or name', () => {
+    expect(names({ sort: 'amount', order: 'desc' })).toEqual(['Rent', 'Spotify', 'Gym', 'Water']);
+    expect(names({ sort: 'name' })).toEqual(['Gym', 'Rent', 'Spotify', 'Water']);
+  });
+
+  it('filters by status and searches name and provider, ignoring case', () => {
+    expect(names({ status: 'paused' })).toEqual(['Gym']);
+    expect(names({ q: 'lagos' })).toEqual(['Water']);
+    expect(names({ q: 'SPOT' })).toEqual(['Spotify']);
+  });
+});
+
+describe('missedPeriodsOf', () => {
+  const monthly = { unit: 'month' as const, count: 1, anchorDay: 1 };
+
+  it('counts periods owed beyond the next due date', () => {
+    expect(missedPeriodsOf({ nextDueDate: '2026-09-01', settledAt: null, schedule: monthly }, '2026-11-03')).toBe(3);
+  });
+
+  it('is one for an overdue one-off, and zero once due today, settled or undated', () => {
+    expect(missedPeriodsOf({ nextDueDate: '2026-11-01', settledAt: null, schedule: null }, '2026-11-03')).toBe(1);
+    expect(missedPeriodsOf({ nextDueDate: '2026-11-03', settledAt: null, schedule: monthly }, '2026-11-03')).toBe(0);
+    expect(missedPeriodsOf({ nextDueDate: '2026-09-01', settledAt: '2026-09-02', schedule: null }, '2026-11-03')).toBe(0);
+    expect(missedPeriodsOf({ nextDueDate: null, settledAt: null, schedule: monthly }, '2026-11-03')).toBe(0);
   });
 });

@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import type { DashboardRange, User } from 'shared';
@@ -192,12 +191,10 @@ function DashboardDefault() {
   const { user, setUser } = useAuth();
   const [saved, setSaved] = useState(false);
   const { error, run } = useSubmit();
-  const queryClient = useQueryClient();
   const choose = (dashboardRange: DashboardRange) => {
     setSaved(false);
     void run(async () => { // run() catches and shows errors itself
       setUser(await api<User>('/me', { method: 'PATCH', body: { dashboardRange } }));
-      await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       setSaved(true);
     });
   };

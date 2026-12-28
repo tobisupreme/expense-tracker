@@ -104,3 +104,32 @@ export function spentTotals(payments: { currency: string; amountMinor: number; k
   }
   return [...byCurrency.values()].sort((left, right) => right.totalMinor - left.totalMinor);
 }
+
+export type DashboardInput = {
+  /** Any status: only active ones count. */
+  expenses: ExpenseT[];
+  /** Each with the kind of expense it paid; only those from the period's start to today count. */
+  payments: { paidOn: string; currency: string; amountMinor: number; kind: ExpenseT['kind'] }[];
+  today: string;
+  range: DashboardRange;
+  weekStart: number;
+  /** The email digest's look-ahead: upcoming never reaches less far than this. */
+  leadDays: number;
+};
+
+/** The whole dashboard, so the API and the web app (from data on the device) build the same one. */
+export function buildDashboard({ expenses, payments, today, range, weekStart, leadDays }: DashboardInput): Dashboard {
+  const { start, end } = periodOf(range, today, weekStart);
+  const upcomingDays = Math.max(daysBetween(today, end), leadDays);
+  const active = expenses.filter((expense) => expense.status === 'active');
+  return {
+    today,
+    range,
+    periodStart: start,
+    periodEnd: end,
+    upcomingDays,
+    ...bucketize(active, today, upcomingDays),
+    totals: committedTotals(active),
+    spent: spentTotals(payments.filter((payment) => payment.paidOn >= start && payment.paidOn <= today)),
+  };
+}

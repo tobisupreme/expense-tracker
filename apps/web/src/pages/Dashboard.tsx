@@ -1,13 +1,12 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { addDays, type CalendarEvent, type Dashboard as DashboardT, type DashboardRange, type Expense } from 'shared';
+import { addDays, type Dashboard as DashboardT, type DashboardRange, type Expense } from 'shared';
 import { api } from '../api';
 import { dayDate, daysBetween, PayActions, plural, StatusPill, subtitle, sumByCurrency } from '../components/expense-bits';
 import { Icon } from '../components/Icon';
 import { Button, buttonClass, Segmented } from '../components/ui';
 import { money } from '../format';
-import { useInvalidateMoney } from '../queries';
+import { useCalendarEvents, useDashboard, useInvalidateMoney } from '../queries';
 
 const BAND_DAYS = 10;
 
@@ -27,16 +26,9 @@ const THIS: Record<DashboardRange, string> = { week: 'this week', two_weeks: 'th
 const WITHIN: Record<DashboardRange, string> = { week: 'this week', two_weeks: 'in the next two weeks', month: 'this month' };
 
 export function Dashboard() {
-  // No range until the toggle is used: the API then uses the Settings default. The toggle lasts for this visit only.
+  // No range until the toggle is used: the Settings default applies. The toggle lasts for this visit only.
   const [range, setRange] = useState<DashboardRange>();
-  const dash = useQuery({
-    queryKey: ['dashboard', range ?? 'default'],
-    queryFn: () => {
-      const params = new URLSearchParams({ weekStart: String(WEEK_START), ...(range && { range }) });
-      return api<DashboardT>(`/dashboard?${params}`);
-    },
-    placeholderData: keepPreviousData, // keep the page while a new range loads
-  });
+  const dash = useDashboard(range, WEEK_START);
   if (dash.isPending) return <p className="text-muted">Loading…</p>;
   if (!dash.data) return <p className="text-danger-text">Couldn’t load the dashboard.</p>;
   const d = dash.data;
@@ -108,10 +100,7 @@ function BillRun({ d }: { d: DashboardT }) {
   const navigate = useNavigate();
   const to = addDays(d.today, BAND_DAYS - 1);
   // Projected occurrences (a weekly bill shows on every day it falls), from the calendar feed.
-  const events = useQuery({
-    queryKey: ['calendar', { from: d.today, to }],
-    queryFn: () => api<CalendarEvent[]>(`/calendar/events?from=${d.today}&to=${to}`),
-  });
+  const events = useCalendarEvents({ from: d.today, to });
   const days = Array.from({ length: BAND_DAYS }, (_, i) => addDays(d.today, i));
   const due = (date: string) => (events.data ?? []).filter((ev) => ev.type === 'due' && ev.date === date);
 
