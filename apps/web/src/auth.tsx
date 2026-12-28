@@ -2,6 +2,7 @@ import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AuthResponse, User } from 'shared';
 import { api, refreshSession, setAccessToken, setOnSessionLost } from './api';
+import { discardAllFor, pendingFor } from './outbox';
 import { persister } from './persist';
 
 type Auth = {
@@ -65,6 +66,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    const unsent = user ? pendingFor(user.id).length : 0;
+    if (unsent) {
+      const what = unsent === 1 ? '1 expense hasn’t' : `${unsent} expenses haven’t`;
+      const it = unsent === 1 ? 'it' : 'them';
+      if (!window.confirm(`${what} synced yet. Signing out deletes ${it} from this device. Sign out anyway?`)) return;
+      discardAllFor(user!.id);
+    }
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
     setAccessToken(null);
     setUser(null);
@@ -75,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // IndexedDB unavailable (e.g. blocked by the browser): then nothing was saved to remove.
     }
-  }, [queryClient]);
+  }, [queryClient, user]);
 
   const auth = useMemo(
     () => ({ user, loading, signIn, setUser: remember, signOut, restore }),

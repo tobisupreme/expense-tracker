@@ -12,11 +12,13 @@ import {
   toDecimalString,
   todayIn,
   type Expense,
+  type ExpenseCreate,
   type IntervalUnit,
   type PresetKey,
 } from 'shared';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
+import { addExpense } from '../outbox';
 import { Icon } from '../components/Icon';
 import { AmountInput } from '../components/AmountInput';
 import { monthName, perText, plural, summarySentence } from '../components/expense-bits';
@@ -162,13 +164,16 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
     setPending(true);
     setError(null);
     try {
-      const saved = await api<Expense>(existing ? `/expenses/${existing.id}` : '/expenses', {
-        method: existing ? 'PATCH' : 'POST',
-        body,
-      });
+      let id: string;
+      if (existing) {
+        id = (await api<Expense>(`/expenses/${existing.id}`, { method: 'PATCH', body })).id;
+        await invalidate();
+      } else {
+        // Queued on the device and shown at once; it syncs in the background, offline or not.
+        id = addExpense(user!.id, body as ExpenseCreate);
+      }
       rememberCurrency(currency);
-      await invalidate();
-      navigate(`/expenses/${saved.id}`);
+      navigate(`/expenses/${id}`);
     } catch (err) {
       const e = err instanceof ApiError ? err : new ApiError(0, 'Network error');
       if (Object.keys(e.fields ?? {}).some((k) => DETAIL_FIELDS.has(k))) setDetailsOpen(true);

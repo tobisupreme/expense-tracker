@@ -65,9 +65,35 @@ export class ExpensesService {
     return toExpenseDto(await this.find(userId, id), await userToday(this.prisma, userId));
   }
 
+  /** Idempotent when the client sends an id: a retry returns the row the first attempt created. */
   async create(userId: string, dto: CreateInput) {
+    if (dto.id) {
+      const existing = await this.findCreated(userId, dto.id);
+      if (existing) return existing;
+    }
+    try {
+      return await this.insert(userId, dto);
+    } catch (err) {
+      // Two retries of the same create raced each other: the loser returns the winner's row.
+      if (dto.id && (err as { code?: string }).code === 'P2002') {
+        const existing = await this.findCreated(userId, dto.id);
+        if (existing) return existing;
+      }
+      throw err;
+    }
+  }
+
+  private async findCreated(userId: string, id: string) {
+    const row = await this.prisma.expense.findUnique({ where: { id }, include: expenseInclude });
+    if (!row) return null;
+    if (row.userId !== userId) throw new ConflictException('That expense id is already in use');
+    return this.dto(userId, row);
+  }
+
+  private async insert(userId: string, dto: CreateInput) {
     await this.assertOwnedRefs(userId, dto.categoryId, dto.paymentMethodId);
     const base = {
+      ...(dto.id && { id: dto.id }),
       userId,
       kind: dto.kind,
       name: dto.name,
