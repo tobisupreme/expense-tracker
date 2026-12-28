@@ -24,17 +24,28 @@ export class ApiError extends Error {
 /** "Something went wrong (Ref: 6ae3aee5)": short enough to read out, unique enough to grep for. */
 const withRef = (message: string, requestId?: string) => (requestId ? `${message} (Ref: ${requestId.slice(0, 8)})` : message);
 
-let refreshing: Promise<AuthResponse | null> | null = null;
+/**
+ * The new session; null when the server turned it down (signed out); 'unreachable' when there was
+ * no answer to trust (offline, or the API is down), which must not sign anyone out.
+ */
+export type Refreshed = AuthResponse | null | 'unreachable';
+
+let refreshing: Promise<Refreshed> | null = null;
 
 /** POST /auth/refresh, de-duplicated so concurrent 401s share one rotation. */
-export function refreshSession(): Promise<AuthResponse | null> {
+export function refreshSession(): Promise<Refreshed> {
   refreshing ??= fetch(`${API_URL}/v1/auth/refresh`, { method: 'POST', credentials: 'include' })
-    .then(async (res) => {
-      if (!res.ok) return null;
-      const session = AuthResponse.parse(await res.json());
-      accessToken = session.accessToken;
-      return session;
-    })
+    .then(
+      async (res): Promise<Refreshed> => {
+        if (res.status >= 500) return 'unreachable';
+        if (!res.ok) return null;
+        const session = AuthResponse.parse(await res.json());
+        accessToken = session.accessToken;
+        return session;
+      },
+      // fetch rejects only when no response arrived at all.
+      () => 'unreachable' as const,
+    )
     .catch(() => null)
     .finally(() => (refreshing = null));
   return refreshing;
@@ -54,8 +65,9 @@ export async function api<T = unknown>(path: string, opts: Options = {}, retried
   });
 
   if (res.status === 401 && !retried && !path.startsWith('/auth/')) {
-    if (await refreshSession()) return api<T>(path, opts, true);
-    onSessionLost();
+    const session = await refreshSession();
+    if (session === null) onSessionLost();
+    else if (session !== 'unreachable') return api<T>(path, opts, true);
   }
   if (!res.ok) throw await toError(res);
   if (res.status === 204) return undefined as T;

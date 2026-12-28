@@ -5,6 +5,7 @@ import { ColorSchemeSwitcher } from './ColorSchemeSwitcher';
 import { QuickAddSheet, type QuickAddHandle } from './QuickAddSheet';
 import { Icon, type IconName } from './Icon';
 import { buttonClass } from './ui';
+import { OfflineBanner } from './OfflineBanner';
 import { VerifyBanner } from './VerifyBanner';
 
 const SITE_URL = (import.meta.env.VITE_SITE_URL as string | undefined) ?? '/';
@@ -80,6 +81,7 @@ export function AppLayout() {
       </header>
 
       <main className={`mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-8 px-5 pt-6 sm:px-8 lg:px-12 lg:pt-10 lg:pb-16 ${focus ? 'pb-10' : 'pb-32'}`}>
+        <OfflineBanner />
         <VerifyBanner />
         <Outlet />
       </main>

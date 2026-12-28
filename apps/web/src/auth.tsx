@@ -1,6 +1,8 @@
+import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { AuthResponse, User } from 'shared';
 import { api, refreshSession, setAccessToken, setOnSessionLost } from './api';
+import { persister } from './persist';
 
 type Auth = {
   user: User | null;
@@ -14,37 +16,71 @@ type Auth = {
 
 const AuthContext = createContext<Auth | null>(null);
 
+/** The last signed-in user, kept in the saved query cache so an offline launch knows who it is. */
+const LAST_USER = ['last-user'];
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const queryClient = useQueryClient();
+  const isRestoring = useIsRestoring();
+  const [user, setUserState] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const remember = useCallback(
+    (next: User) => {
+      // A different account must never see the previous one's saved data.
+      if (queryClient.getQueryData<User>(LAST_USER)?.id !== next.id) queryClient.clear();
+      queryClient.setQueryData(LAST_USER, next);
+      setUserState(next);
+    },
+    [queryClient],
+  );
 
   const restore = useCallback(async () => {
     const session = await refreshSession();
-    setUser(session?.user ?? null);
-    return session?.user ?? null;
-  }, []);
+    // No answer from the API (offline, or it's down): carry on as the last user, from saved data.
+    // Their session is checked again on the first request that gets through.
+    const next =
+      session === 'unreachable' ? (queryClient.getQueryData<User>(LAST_USER) ?? null) : (session?.user ?? null);
+    if (next) remember(next);
+    else setUserState(null);
+    return next;
+  }, [queryClient, remember]);
 
   useEffect(() => {
+    // Wait for the saved cache to load from IndexedDB: restore reads the last user from it.
+    if (isRestoring) return;
     setOnSessionLost(() => {
       setAccessToken(null);
-      setUser(null);
+      setUserState(null);
     });
     restore().finally(() => setLoading(false));
-  }, [restore]);
+  }, [isRestoring, restore]);
 
-  const signIn = useCallback((s: AuthResponse) => {
-    setAccessToken(s.accessToken);
-    setUser(s.user);
-  }, []);
+  const signIn = useCallback(
+    (s: AuthResponse) => {
+      setAccessToken(s.accessToken);
+      remember(s.user);
+    },
+    [remember],
+  );
 
   const signOut = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
     setAccessToken(null);
-    setUser(null);
-  }, []);
+    setUserState(null);
+    // Signing out leaves none of this account's data on the device.
+    queryClient.clear();
+    try {
+      await persister.removeClient();
+    } catch {
+      // IndexedDB unavailable (e.g. blocked by the browser): then nothing was saved to remove.
+    }
+  }, [queryClient]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, setUser, signOut, restore }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, loading, signIn, setUser: remember, signOut, restore }}>
+      {children}
+    </AuthContext.Provider>
   );
 }
 
