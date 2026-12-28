@@ -11,3 +11,6 @@ allowBuilds:
 # astro resolves @astrojs/check from its own location; pnpm's strict layout hides it otherwise
 publicHoistPattern:
   - '@astrojs/check'
+# prisma pins mysql2 exactly; we're on postgres so it's unused, but pull in the SQL-injection fix (GHSA, <=3.24.6)
+overrides:
+  mysql2: ^3.25.0
