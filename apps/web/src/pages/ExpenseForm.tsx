@@ -55,7 +55,7 @@ export type Draft = Partial<Pick<FormState, 'name' | 'amount' | 'currency' | 'ki
 
 /** The "How often?" chips. Quarterly and biannual schedules show as Custom (every 3 / 6 months). */
 type Often = 'weekly' | 'monthly' | 'every2' | 'yearly' | 'custom';
-const CHIP_PRESETS: PresetKey[] = ['weekly', 'monthly', 'yearly'];
+const CHIP_PRESETS = new Set<PresetKey>(['weekly', 'monthly', 'yearly']);
 
 function initial(e: Expense | undefined, today: string): FormState {
   const preset = e?.schedule ? presetOf(e.schedule.unit, e.schedule.count) : 'monthly';
@@ -67,7 +67,7 @@ function initial(e: Expense | undefined, today: string): FormState {
     currency: e?.currency ?? lastCurrency(),
     categoryId: e?.category?.id ?? '',
     paymentMethodId: e?.paymentMethod?.id ?? '',
-    preset: preset && CHIP_PRESETS.includes(preset) ? preset : 'custom',
+    preset: preset && CHIP_PRESETS.has(preset) ? preset : 'custom',
     customCount: String(e?.schedule?.count ?? 2),
     customUnit: e?.schedule?.unit ?? 'week',
     nextDueDate: e?.nextDueDate ?? '',
@@ -84,7 +84,7 @@ function oftenOf(f: FormState): Often {
   return f.customUnit === 'month' && f.customCount === '2' ? 'every2' : 'custom';
 }
 
-const DETAIL_FIELDS = ['provider', 'paymentMethodId', 'autoRenew', 'notes'];
+const DETAIL_FIELDS = new Set(['provider', 'paymentMethodId', 'autoRenew', 'notes']);
 
 function ExpenseForm({ existing }: { existing?: Expense }) {
   const { user } = useAuth();
@@ -171,7 +171,7 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
       navigate(`/expenses/${saved.id}`);
     } catch (err) {
       const e = err instanceof ApiError ? err : new ApiError(0, 'Network error');
-      if (Object.keys(e.fields ?? {}).some((k) => DETAIL_FIELDS.includes(k))) setDetailsOpen(true);
+      if (Object.keys(e.fields ?? {}).some((k) => DETAIL_FIELDS.has(k))) setDetailsOpen(true);
       setError(e);
     } finally {
       setPending(false);
