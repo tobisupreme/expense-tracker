@@ -1,5 +1,5 @@
 import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { AuthResponse, User } from 'shared';
 import { api, refreshSession, setAccessToken, setOnSessionLost } from './api';
 import { persister } from './persist';
@@ -22,7 +22,7 @@ const LAST_USER = ['last-user'];
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const isRestoring = useIsRestoring();
-  const [user, setUserState] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
   const remember = useCallback(
@@ -30,7 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // A different account must never see the previous one's saved data.
       if (queryClient.getQueryData<User>(LAST_USER)?.id !== next.id) queryClient.clear();
       queryClient.setQueryData(LAST_USER, next);
-      setUserState(next);
+      setUser(next);
     },
     [queryClient],
   );
@@ -42,7 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const next =
       session === 'unreachable' ? (queryClient.getQueryData<User>(LAST_USER) ?? null) : (session?.user ?? null);
     if (next) remember(next);
-    else setUserState(null);
+    else setUser(null);
     return next;
   }, [queryClient, remember]);
 
@@ -51,7 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (isRestoring) return;
     setOnSessionLost(() => {
       setAccessToken(null);
-      setUserState(null);
+      setUser(null);
     });
     restore().finally(() => setLoading(false));
   }, [isRestoring, restore]);
@@ -67,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
     setAccessToken(null);
-    setUserState(null);
+    setUser(null);
     // Signing out leaves none of this account's data on the device.
     queryClient.clear();
     try {
@@ -77,11 +77,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [queryClient]);
 
-  return (
-    <AuthContext.Provider value={{ user, loading, signIn, setUser: remember, signOut, restore }}>
-      {children}
-    </AuthContext.Provider>
+  const auth = useMemo(
+    () => ({ user, loading, signIn, setUser: remember, signOut, restore }),
+    [user, loading, signIn, remember, signOut, restore],
   );
+  return <AuthContext.Provider value={auth}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): Auth {
