@@ -47,7 +47,9 @@ function change(next: OutboxEntry[]) {
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  return () => void listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 };
 
 /** This user's unsent expenses, oldest first. */
@@ -141,6 +143,38 @@ const anchored = (unit: string) => unit === 'month' || unit === 'year';
 const named = (items: NamedItem[] | undefined, id: string | null | undefined) =>
   (id && items?.find((item) => item.id === id)) || null;
 
+function pendingExpense({ id, body, createdAt }: OutboxEntry, category: NamedItem | null, paymentMethod: NamedItem | null): Expense {
+  const schedule =
+    body.kind === 'recurring'
+      ? {
+          ...body.schedule,
+          anchorDay: anchored(body.schedule.unit) && body.nextDueDate ? Number(body.nextDueDate.slice(8, 10)) : null,
+        }
+      : null;
+  const paid = body.kind === 'one_off' && !!body.paidOn;
+  return {
+    id,
+    kind: body.kind,
+    name: body.name,
+    category,
+    provider: body.provider,
+    amountMinor: body.amountMinor,
+    currency: body.currency,
+    paymentMethod,
+    autoRenew: body.autoRenew,
+    status: body.status,
+    notes: body.notes,
+    schedule,
+    nextDueDate: body.nextDueDate ?? null,
+    missedPeriods: 0,
+    monthlyEquivalentMinor: schedule ? monthlyEquivalent(body.amountMinor, schedule.unit, schedule.count) : null,
+    annualEquivalentMinor: schedule ? annualEquivalent(body.amountMinor, schedule.unit, schedule.count) : null,
+    settledAt: paid ? createdAt : null,
+    source: 'manual',
+    createdAt,
+  };
+}
+
 /**
  * The expense (and, for a paid one-off, the payment) each entry will become, built the way the API
  * builds them, so screens show it before it syncs. Missed periods are counted on read (queries.ts).
@@ -148,44 +182,17 @@ const named = (items: NamedItem[] | undefined, id: string | null | undefined) =>
 export function pendingRows(queued: OutboxEntry[], categories?: NamedItem[], paymentMethods?: NamedItem[]) {
   const expenses: Expense[] = [];
   const payments: Payment[] = [];
-  for (const { id, body, createdAt } of queued) {
-    const schedule =
-      body.kind === 'recurring'
-        ? {
-            ...body.schedule,
-            anchorDay: anchored(body.schedule.unit) && body.nextDueDate ? Number(body.nextDueDate.slice(8, 10)) : null,
-          }
-        : null;
-    const paidOn = body.kind === 'one_off' ? (body.paidOn ?? null) : null;
+  for (const entry of queued) {
+    const { id, body, createdAt } = entry;
     const category = named(categories, body.categoryId);
-    expenses.push({
-      id,
-      kind: body.kind,
-      name: body.name,
-      category,
-      provider: body.provider,
-      amountMinor: body.amountMinor,
-      currency: body.currency,
-      paymentMethod: named(paymentMethods, body.paymentMethodId),
-      autoRenew: body.autoRenew,
-      status: body.status,
-      notes: body.notes,
-      schedule,
-      nextDueDate: body.nextDueDate ?? null,
-      missedPeriods: 0,
-      monthlyEquivalentMinor: schedule ? monthlyEquivalent(body.amountMinor, schedule.unit, schedule.count) : null,
-      annualEquivalentMinor: schedule ? annualEquivalent(body.amountMinor, schedule.unit, schedule.count) : null,
-      settledAt: paidOn ? createdAt : null,
-      source: 'manual',
-      createdAt,
-    });
-    if (paidOn) {
+    expenses.push(pendingExpense(entry, category, named(paymentMethods, body.paymentMethodId)));
+    if (body.kind === 'one_off' && body.paidOn) {
       payments.push({
         id: `pending-${id}`,
         expenseId: id,
         expenseName: body.name,
         categoryName: category?.name ?? null,
-        paidOn,
+        paidOn: body.paidOn,
         amountMinor: body.amountMinor,
         currency: body.currency,
         forDueDate: null,
