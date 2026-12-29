@@ -54,7 +54,6 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
   const today = useToday();
   const [entry, setEntry] = useState(blank);
   const [error, setError] = useState<ApiError | null>(null);
-  const [pending, setPending] = useState(false);
   const set = <Key extends keyof typeof entry>(key: Key, value: (typeof entry)[Key]) => {
     setEntry((current) => ({ ...current, [key]: value }));
     setError(null); // errors describe the last attempt; editing starts a new one
@@ -133,7 +132,7 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
     };
   }, []);
 
-  const submit = async (ev: FormEvent<HTMLFormElement>) => {
+  const submit = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     const currency = entry.currency.trim().toUpperCase();
     const amountMinor = isCurrency(currency) ? parseAmount(entry.amount, currency) : null;
@@ -145,7 +144,6 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
         }),
       );
     }
-    setPending(true);
     setError(null);
     try {
       // Queued on the device and shown at once; it syncs in the background, offline or not.
@@ -161,8 +159,6 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
       navigate(`/expenses/${id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError(0, 'Network error'));
-    } finally {
-      setPending(false);
     }
   };
 
@@ -303,7 +299,7 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
 
         <div className="flex gap-2.5">
           <Button type="button" variant="secondary" onClick={moreDetails} className="h-12 flex-1 text-base">More details</Button>
-          <Button type="submit" disabled={pending} className="h-12 flex-1 text-base">{pending ? 'Saving…' : idleLabel}</Button>
+          <Button type="submit" className="h-12 flex-1 text-base">{idleLabel}</Button>
         </div>
       </form>
       </div>
