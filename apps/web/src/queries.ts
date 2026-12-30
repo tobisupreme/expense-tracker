@@ -18,16 +18,20 @@ import {
 } from 'shared';
 import { api } from './api';
 import { useAuth } from './auth';
-import { byName, pendingRows, useOutbox } from './outbox';
+import { pendingRows, taxonomyView, useOutbox } from './outbox';
 
 export type Taxonomy = 'categories' | 'payment-methods';
 
-/** The API's list plus any added on this device that haven't synced yet, by name. */
-export function useTaxonomy(kind: Taxonomy) {
+function useTaxonomyView(kind: Taxonomy) {
   const query = useQuery({ queryKey: [kind], queryFn: () => api<NamedItem[]>(`/${kind}`), staleTime: 60_000 });
-  const pending = useOutbox(useAuth().user?.id).flatMap((entry) => (entry.kind === kind ? [{ id: entry.id, name: entry.body.name }] : []));
-  if (!pending.length) return query;
-  return { ...query, data: byName(withPending(query.data ?? [], pending, byId)) };
+  const queued = useOutbox(useAuth().user?.id);
+  return { query, view: taxonomyView(queued, kind, query.data), touched: queued.some((entry) => entry.kind === kind) };
+}
+
+/** The API's list with this device's unsynced adds, renames and deletes already applied, by name. */
+export function useTaxonomy(kind: Taxonomy) {
+  const { query, view, touched } = useTaxonomyView(kind);
+  return touched ? { ...query, data: view.items } : query;
 }
 
 /*
@@ -50,12 +54,31 @@ const allPayments = {
 // Not expense-bits' useToday: that module imports this one.
 const useToday = () => todayIn(useAuth().user!.timezone);
 
-/** What's queued on this device (outbox.ts), as the rows it will become once the API confirms it. */
+/**
+ * What's queued on this device (outbox.ts), applied to the API's rows: new expenses (and payments)
+ * added, and category and payment-method names as queued renames and deletes leave them.
+ */
 function usePending() {
   const queued = useOutbox(useAuth().user?.id);
-  const categories = useTaxonomy('categories').data;
-  const paymentMethods = useTaxonomy('payment-methods').data;
-  return pendingRows(queued, categories, paymentMethods);
+  const categories = useTaxonomyView('categories').view;
+  const paymentMethods = useTaxonomyView('payment-methods').view;
+  const pending = pendingRows(queued, categories.current, paymentMethods.current);
+  const fixExpense = (expense: Expense) =>
+    categories.changed(expense.category?.id) || paymentMethods.changed(expense.paymentMethod?.id)
+      ? {
+          ...expense,
+          category: categories.current(expense.category?.id, expense.category?.name),
+          paymentMethod: paymentMethods.current(expense.paymentMethod?.id, expense.paymentMethod?.name),
+        }
+      : expense;
+  const fixPayment = (payment: Payment) => {
+    const categoryName = categories.currentName(payment.categoryName);
+    return categoryName === payment.categoryName ? payment : { ...payment, categoryName };
+  };
+  return {
+    expenses: (rows: Expense[]) => withPending(rows, pending.expenses, byId).map(fixExpense),
+    payments: (rows: Payment[]) => withPending(rows, pending.payments, byExpense).map(fixPayment),
+  };
 }
 
 /** The API's rows plus the pending ones it doesn't have yet (`key` matches a pending row to its confirmed one). */
@@ -79,7 +102,7 @@ export const useExpenses = (params: Record<string, string | undefined> = {}) => 
   const query = parsed.success ? parsed.data : ExpenseListQuery.parse({});
   return useQuery({
     ...allExpenses,
-    select: (expenses) => filterExpenses(asOf(withPending(expenses, pending.expenses, byId), today), query),
+    select: (expenses) => filterExpenses(asOf(pending.expenses(expenses), today), query),
   });
 };
 
@@ -89,7 +112,7 @@ export const useExpense = (id: string | undefined) => {
   return useQuery({
     ...allExpenses,
     select: (expenses) =>
-      asOf(withPending(expenses, pending.expenses, byId).filter((expense) => expense.id === id), today)[0],
+      asOf(pending.expenses(expenses).filter((expense) => expense.id === id), today)[0],
   });
 };
 
@@ -105,7 +128,8 @@ export const usePayments = (params: Record<string, string | undefined> = {}, ena
     ...allPayments,
     enabled,
     select: (payments) =>
-      withPending(payments, pending.payments, byExpense)
+      pending
+        .payments(payments)
         .filter(
           (payment) =>
             (!expenseId || payment.expenseId === expenseId) &&
@@ -122,8 +146,8 @@ function useMoney() {
   const payments = useQuery(allPayments);
   const pending = usePending();
   return {
-    expenses: expenses.data && withPending(expenses.data, pending.expenses, byId),
-    payments: payments.data && withPending(payments.data, pending.payments, byExpense),
+    expenses: expenses.data && pending.expenses(expenses.data),
+    payments: payments.data && pending.payments(payments.data),
     isPending: expenses.isPending || payments.isPending,
   };
 }
