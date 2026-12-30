@@ -15,18 +15,19 @@ import {
   todayIn,
   type Expense,
   type ExpenseCreate,
+  type ExpenseUpdate,
   type IntervalUnit,
   type PresetKey,
 } from 'shared';
-import { api, ApiError } from '../api';
+import { ApiError } from '../api';
 import { useAuth } from '../auth';
-import { addExpense, addNamed } from '../outbox';
+import { addExpense, addNamed, editExpense } from '../outbox';
 import { Icon } from '../components/Icon';
 import { AmountInput } from '../components/AmountInput';
 import { monthName, perText, plural, summarySentence } from '../components/expense-bits';
 import { Alert, Button, ChipGroup, Field, Segmented, SelectField } from '../components/ui';
 import { dayDate, lastCurrency, money, rememberCurrency, shortDate } from '../format';
-import { useExpense, useInvalidateMoney, usePayments, useTaxonomy, type Taxonomy } from '../queries';
+import { useExpense, usePayments, useTaxonomy, type Taxonomy } from '../queries';
 
 export function ExpenseFormPage() {
   const { id } = useParams();
@@ -100,7 +101,6 @@ const DETAIL_FIELDS = new Set(['provider', 'paymentMethodId', 'autoRenew', 'note
 function ExpenseForm({ existing }: Readonly<{ existing?: Expense }>) {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const invalidate = useInvalidateMoney();
   const today = todayIn(user!.timezone);
   const { state } = useLocation();
   const draft = existing ? undefined : (state as { draft?: Draft } | null)?.draft;
@@ -142,12 +142,12 @@ function ExpenseForm({ existing }: Readonly<{ existing?: Expense }>) {
     setPending(true);
     setError(null);
     try {
+      // Queued on the device and shown at once; it syncs in the background, offline or not.
       let id: string;
       if (existing) {
-        id = (await api<Expense>(`/expenses/${existing.id}`, { method: 'PATCH', body })).id;
-        await invalidate();
+        editExpense(user!.id, existing, body as ExpenseUpdate);
+        id = existing.id;
       } else {
-        // Queued on the device and shown at once; it syncs in the background, offline or not.
         id = addExpense(user!.id, body as ExpenseCreate);
       }
       rememberCurrency(currency);

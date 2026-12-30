@@ -1,7 +1,7 @@
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { useAuth } from "../auth";
-import { discard, sync, useOutbox, useSyncStatus, type OutboxOp } from "../outbox";
+import { discard, entryName, sync, useOutbox, useSyncStatus, type OutboxOp } from "../outbox";
 import { Icon } from "./Icon";
 import { Alert } from "./ui";
 
@@ -9,12 +9,12 @@ const subscribe = (onChange: () => void) => onlineManager.subscribe(onChange);
 
 function offlineNote(waiting: number) {
   if (waiting === 0)
-    return "You can still add expenses and manage categories and payment methods; they sync when you reconnect. Other changes need a connection.";
+    return "You can still add and edit expenses and manage categories and payment methods; they sync when you reconnect. Other changes need a connection.";
   const count = waiting === 1 ? "1 change is" : `${waiting} changes are`;
   return `${count} saved on this device and will sync when you reconnect.`;
 }
 
-const failed: Record<OutboxOp, string> = { create: "save", rename: "rename", delete: "delete" };
+const failed: Record<OutboxOp, string> = { create: "save", update: "save changes to", rename: "rename", delete: "delete" };
 
 /** React Query's own online flag, so the banner agrees with when queries pause and resume. */
 export function OfflineBanner() {
@@ -60,14 +60,14 @@ export function OfflineBanner() {
         .map((entry) => (
           <Alert key={entry.id}>
             <span className="font-semibold">
-              Couldn't {failed[entry.op]} {entry.body.name}.
+              Couldn't {failed[entry.op]} {entryName(entry)}.
             </span>{" "}
             {entry.error}{" "}
             <button
               className="font-semibold text-blue-text hover:underline"
               onClick={() =>
                 window.confirm(
-                  `Discard this change to ${entry.body.name}? It was never saved.`,
+                  `Discard this change to ${entryName(entry)}? It was never saved.`,
                 ) && discard(entry.id)
               }
             >

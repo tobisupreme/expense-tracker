@@ -1,13 +1,23 @@
 import { onlineManager, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
-import { annualEquivalent, ExpenseCreate, monthlyEquivalent, NamedItemRequest, type Expense, type NamedItem, type Payment } from 'shared';
+import {
+  advance,
+  annualEquivalent,
+  ExpenseCreate,
+  ExpenseUpdate,
+  monthlyEquivalent,
+  NamedItemRequest,
+  type Expense,
+  type NamedItem,
+  type Payment,
+} from 'shared';
 import { api, ApiError } from './api';
 import { indexedDbStorage } from './persist';
 import type { Taxonomy } from './queries';
 
 /*
- * Changes made on this device that the API hasn't confirmed yet: new expenses, and new, renamed or
- * deleted categories and payment methods. They all go through here, online or not, so none waits on
+ * Changes made on this device that the API hasn't confirmed yet: new and edited expenses, and new,
+ * renamed or deleted categories and payment methods. They all go through here, online or not, so none waits on
  * the network. They're sent in the order they were made, so a category added offline reaches the API
  * before the expense that uses it. Screens show them as already done (queries.ts).
  *
@@ -26,7 +36,12 @@ type Queued = {
   error?: string;
 };
 /** `kind` is the API collection it goes to. Bodies are as parsed by the API's schema: trimmed, defaults applied. */
-export type ExpenseEntry = Queued & { kind: 'expenses'; op: 'create'; body: ReturnType<typeof ExpenseCreate.parse> };
+export type ExpenseCreateEntry = Queued & { kind: 'expenses'; op: 'create'; body: ReturnType<typeof ExpenseCreate.parse> };
+/** A PATCH body: only the fields that change. */
+export type ExpenseChanges = ReturnType<typeof ExpenseUpdate.parse>;
+/** An edit to `targetId`. `name` is the expense's, for the banner (the body has one only when it's renamed). */
+export type ExpenseUpdateEntry = Queued & { kind: 'expenses'; op: 'update'; targetId: string; name: string; body: ExpenseChanges };
+export type ExpenseEntry = ExpenseCreateEntry | ExpenseUpdateEntry;
 /** For a create, `id` is the item's own; renames and deletes name theirs in `targetId`. `body.name` is always its name. */
 type NamedBase = Queued & { kind: Taxonomy; body: { name: string } };
 export type NamedEntry =
@@ -36,6 +51,8 @@ export type NamedEntry =
   | (NamedBase & { op: 'delete'; targetId: string; moveTo?: string });
 export type OutboxEntry = ExpenseEntry | NamedEntry;
 export type OutboxOp = OutboxEntry['op'];
+/** What the banner calls it. */
+export const entryName = (entry: OutboxEntry) => (entry.op === 'update' ? entry.name : entry.body.name);
 
 const STORAGE_KEY = 'outbox';
 let entries: OutboxEntry[] = [];
@@ -107,6 +124,34 @@ export function addExpense(userId: string, input: ExpenseCreate): string {
   return id;
 }
 
+/**
+ * Queues an edit to an expense (`input` is a PATCH: only the fields that change), checked against the
+ * API's schema first like addExpense. A second edit merges into the one still waiting (and retries it,
+ * if it was turned down); an expense that hasn't synced has its queued create changed instead. Either
+ * moves to the end of the queue, so a category added since is sent before it.
+ */
+export function editExpense(userId: string, expense: Pick<Expense, 'id' | 'name'>, input: ExpenseUpdate) {
+  const parsed = ExpenseUpdate.safeParse(input);
+  if (!parsed.success) throw invalid(parsed.error);
+  const changes = parsed.data;
+  const earlier = entries.find((entry) => entry.op === 'update' && entry.targetId === expense.id && entry.id !== sending);
+  if (earlier?.op === 'update') {
+    const body = { ...earlier.body, ...changes };
+    if (body.kind === 'one_off') delete body.schedule; // the API refuses a schedule on a one-off
+    return requeue({ ...earlier, body, name: changes.name ?? earlier.name, error: undefined });
+  }
+  const create = unsentCreate(expense.id);
+  // A paid one-off made recurring keeps its payment on the API: only a create sent as a one-off makes one.
+  if (create?.kind === 'expenses' && create.op === 'create' && !(changes.kind && create.body.kind === 'one_off' && create.body.paidOn)) {
+    const folded = ExpenseCreate.safeParse({ ...create.body, ...changes });
+    if (!folded.success) throw invalid(folded.error);
+    return requeue({ ...create, body: folded.data, error: undefined });
+  }
+  queue({ id: newId(), userId, kind: 'expenses', op: 'update', targetId: expense.id, name: changes.name ?? expense.name, body: changes });
+}
+
+const requeue = (entry: OutboxEntry) => change([...entries.filter((queued) => queued.id !== entry.id), entry]);
+
 const sameName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
 export const byName = (items: NamedItem[]) => [...items].sort((one, other) => one.name.localeCompare(other.name));
 
@@ -172,7 +217,9 @@ function remapId(kind: Taxonomy, from: string, to: string | undefined) {
   const swap = (id: string | undefined) => (id === from ? to : id);
   change(
     entries.map((entry) => {
-      if (entry.kind === 'expenses') return entry.body[field] === from ? { ...entry, body: { ...entry.body, [field]: to ?? null } } : entry;
+      if (entry.kind === 'expenses') {
+        return entry.body[field] === from ? ({ ...entry, body: { ...entry.body, [field]: to ?? null } } as ExpenseEntry) : entry;
+      }
       if (entry.kind !== kind || entry.op === 'create') return entry;
       return { ...entry, targetId: swap(entry.targetId)!, ...(entry.op === 'delete' && { moveTo: swap(entry.moveTo) }) };
     }),
@@ -238,16 +285,28 @@ export async function sync(queryClient: QueryClient, userId: string) {
 }
 
 function send(queryClient: QueryClient, entry: OutboxEntry) {
-  if (entry.kind === 'expenses') return sendExpense(queryClient, entry);
+  if (entry.kind === 'expenses') return entry.op === 'create' ? sendExpense(queryClient, entry) : sendEdit(queryClient, entry);
   if (entry.op === 'create') return sendNamed(queryClient, entry);
   return sendChange(queryClient, entry);
 }
 
-async function sendExpense(queryClient: QueryClient, { id, body }: ExpenseEntry) {
+async function sendExpense(queryClient: QueryClient, { id, body }: ExpenseCreateEntry) {
   const saved = await api<Expense>('/expenses', { body: { ...body, id } });
   queryClient.setQueryData<Expense[]>(['expenses'], (list) => list && [...list.filter((expense) => expense.id !== id), saved]);
   // A paid one-off also made a payment: fetch it before the local copy goes, so totals don't flicker.
   if (body.kind === 'one_off' && body.paidOn) await queryClient.refetchQueries({ queryKey: ['payments'] });
+  void queryClient.invalidateQueries({ queryKey: ['analytics'] });
+}
+
+/**
+ * Safe to send twice: the API sets the fields it's given. Gone (deleted on another device) is a
+ * refusal the user sees, not done: the edit was never saved.
+ */
+async function sendEdit(queryClient: QueryClient, { targetId, body }: ExpenseUpdateEntry) {
+  const saved = await api<Expense>(`/expenses/${targetId}`, { method: 'PATCH', body });
+  queryClient.setQueryData<Expense[]>(['expenses'], (list) => list?.map((expense) => (expense.id === targetId ? saved : expense)));
+  // Payments carry its name and category: fetch them before the local change goes, so nothing flickers.
+  if (body.name !== undefined || body.categoryId !== undefined) await queryClient.refetchQueries({ queryKey: ['payments'] });
   void queryClient.invalidateQueries({ queryKey: ['analytics'] });
 }
 
@@ -334,13 +393,14 @@ export function taxonomyView(queued: OutboxEntry[], kind: Taxonomy, confirmed: N
 }
 
 const anchored = (unit: string) => unit === 'month' || unit === 'year';
+const dayOf = (date: string) => Number(date.slice(8, 10));
 
-function pendingExpense({ id, body, createdAt }: ExpenseEntry, category: NamedItem | null, paymentMethod: NamedItem | null): Expense {
+function pendingExpense({ id, body, createdAt }: ExpenseCreateEntry, category: NamedItem | null, paymentMethod: NamedItem | null): Expense {
   const schedule =
     body.kind === 'recurring'
       ? {
           ...body.schedule,
-          anchorDay: anchored(body.schedule.unit) && body.nextDueDate ? Number(body.nextDueDate.slice(8, 10)) : null,
+          anchorDay: anchored(body.schedule.unit) && body.nextDueDate ? dayOf(body.nextDueDate) : null,
           endsOn: body.schedule.endsOn ?? null,
         }
       : null;
@@ -368,15 +428,63 @@ function pendingExpense({ id, body, createdAt }: ExpenseEntry, category: NamedIt
   };
 }
 
+const PLAIN_FIELDS = ['name', 'provider', 'amountMinor', 'currency', 'autoRenew', 'status', 'notes'] as const;
+
+/** An expense as a queued edit will leave it, worked out the way the API's update does. */
+export function editedExpense(expense: Expense, changes: ExpenseChanges, category: Lookup, paymentMethod: Lookup): Expense {
+  const kind = changes.kind ?? expense.kind;
+  const plain = Object.fromEntries(PLAIN_FIELDS.filter((key) => changes[key] !== undefined).map((key) => [key, changes[key]]));
+  const next: Expense = { ...expense, ...plain, kind };
+  if (changes.categoryId !== undefined) next.category = category(changes.categoryId);
+  if (changes.paymentMethodId !== undefined) next.paymentMethod = paymentMethod(changes.paymentMethodId);
+  const switched = kind !== expense.kind;
+  let due = changes.nextDueDate;
+  const schedule = changes.schedule ?? expense.schedule;
+  if (kind === 'one_off' || !schedule) {
+    // (A one-off made recurring without a schedule: the API refuses it, so it stays as it was.)
+    if (switched) Object.assign(next, { schedule: null, autoRenew: false });
+  } else {
+    if (switched) {
+      next.settledAt = null;
+      // A paid one-off's old due date is spent.
+      if (expense.settledAt && due === undefined) due = null;
+    }
+    const stored = expense.nextDueDate;
+    let anchorDay = expense.schedule?.anchorDay ?? null;
+    if (changes.schedule) {
+      // A finished one given a later end reopens at its next date.
+      if (!switched && due === undefined && expense.settledAt && stored) {
+        const reopenOn = advance(stored, { ...changes.schedule, anchorDay });
+        if (!changes.schedule.endsOn || reopenOn <= changes.schedule.endsOn) Object.assign(next, { settledAt: null, nextDueDate: reopenOn });
+      }
+      anchorDay = anchored(schedule.unit) && stored ? (anchorDay ?? dayOf(stored)) : null;
+    }
+    if (due) anchorDay = anchored(schedule.unit) ? dayOf(due) : null;
+    else if (due === null) anchorDay = null;
+    next.schedule = { unit: schedule.unit, count: schedule.count, endsOn: schedule.endsOn ?? null, anchorDay };
+  }
+  if (due !== undefined) next.nextDueDate = due ?? null;
+  next.monthlyEquivalentMinor = next.schedule ? monthlyEquivalent(next.amountMinor, next.schedule.unit, next.schedule.count) : null;
+  next.annualEquivalentMinor = next.schedule ? annualEquivalent(next.amountMinor, next.schedule.unit, next.schedule.count) : null;
+  return next;
+}
+
 /**
- * The expense (and, for a paid one-off, the payment) each entry will become, built the way the API
- * builds them, so screens show it before it syncs. Missed periods are counted on read (queries.ts).
+ * The expense (and, for a paid one-off, the payment) each create will become, built the way the API
+ * builds them, so screens show it before it syncs; and each expense's queued edits (`edits`, applied
+ * with editedExpense). Missed periods are counted on read (queries.ts).
  */
 export function pendingRows(queued: OutboxEntry[], category: Lookup, paymentMethod: Lookup) {
   const expenses: Expense[] = [];
   const payments: Payment[] = [];
+  const edits = new Map<string, ExpenseChanges>();
   for (const entry of queued) {
     if (entry.kind !== 'expenses') continue;
+    if (entry.op === 'update') {
+      // editExpense merges them; one may be sending while another waits.
+      edits.set(entry.targetId, { ...edits.get(entry.targetId), ...entry.body });
+      continue;
+    }
     const { id, body, createdAt } = entry;
     const categoryNow = category(body.categoryId);
     expenses.push(pendingExpense(entry, categoryNow, paymentMethod(body.paymentMethodId)));
@@ -395,5 +503,5 @@ export function pendingRows(queued: OutboxEntry[], category: Lookup, paymentMeth
       });
     }
   }
-  return { expenses, payments };
+  return { expenses, payments, edits };
 }

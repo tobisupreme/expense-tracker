@@ -18,7 +18,7 @@ import {
 } from 'shared';
 import { api } from './api';
 import { useAuth } from './auth';
-import { pendingRows, taxonomyView, useOutbox } from './outbox';
+import { editedExpense, pendingRows, taxonomyView, useOutbox } from './outbox';
 
 export type Taxonomy = 'categories' | 'payment-methods';
 
@@ -56,13 +56,18 @@ const useToday = () => todayIn(useAuth().user!.timezone);
 
 /**
  * What's queued on this device (outbox.ts), applied to the API's rows: new expenses (and payments)
- * added, and category and payment-method names as queued renames and deletes leave them.
+ * added, edited ones as they'll be, and category and payment-method names as queued renames and
+ * deletes leave them.
  */
 function usePending() {
   const queued = useOutbox(useAuth().user?.id);
   const categories = useTaxonomyView('categories').view;
   const paymentMethods = useTaxonomyView('payment-methods').view;
   const pending = pendingRows(queued, categories.current, paymentMethods.current);
+  const edit = (expense: Expense) => {
+    const changes = pending.edits.get(expense.id);
+    return changes ? editedExpense(expense, changes, categories.current, paymentMethods.current) : expense;
+  };
   const fixExpense = (expense: Expense) =>
     categories.changed(expense.category?.id) || paymentMethods.changed(expense.paymentMethod?.id)
       ? {
@@ -71,12 +76,16 @@ function usePending() {
           paymentMethod: paymentMethods.current(expense.paymentMethod?.id, expense.paymentMethod?.name),
         }
       : expense;
+  // Payments carry their expense's name and category.
   const fixPayment = (payment: Payment) => {
-    const categoryName = categories.currentName(payment.categoryName);
-    return categoryName === payment.categoryName ? payment : { ...payment, categoryName };
+    const changes = pending.edits.get(payment.expenseId);
+    const expenseName = changes?.name ?? payment.expenseName;
+    const categoryName =
+      changes?.categoryId === undefined ? categories.currentName(payment.categoryName) : (categories.current(changes.categoryId)?.name ?? null);
+    return categoryName === payment.categoryName && expenseName === payment.expenseName ? payment : { ...payment, expenseName, categoryName };
   };
   return {
-    expenses: (rows: Expense[]) => withPending(rows, pending.expenses, byId).map(fixExpense),
+    expenses: (rows: Expense[]) => withPending(rows, pending.expenses, byId).map(edit).map(fixExpense),
     payments: (rows: Payment[]) => withPending(rows, pending.payments, byExpense).map(fixPayment),
   };
 }
