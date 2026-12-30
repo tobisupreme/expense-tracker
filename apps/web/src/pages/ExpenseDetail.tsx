@@ -1,6 +1,8 @@
 import { Link, useNavigate, useParams } from 'react-router';
 import { nextDue, type Expense } from 'shared';
 import { api } from '../api';
+import { useAuth } from '../auth';
+import { editExpense } from '../outbox';
 import { canPay, dayDate, daysBetween, PayActions, plural, scheduleLabel, StatusPill, sumByCurrency, useToday } from '../components/expense-bits';
 import { Icon } from '../components/Icon';
 import { PaymentRows } from '../components/PaymentRows';
@@ -11,6 +13,7 @@ import { useExpense, useInvalidateMoney, usePayments } from '../queries';
 export function ExpenseDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const invalidate = useInvalidateMoney();
   const today = useToday();
   const expense = useExpense(id);
@@ -26,10 +29,7 @@ export function ExpenseDetail() {
     );
   const e = expense.data;
 
-  const setStatus = async (status: 'active' | 'cancelled') => {
-    await api(`/expenses/${e.id}`, { method: 'PATCH', body: { status } });
-    await invalidate();
-  };
+  const setStatus = (status: 'active' | 'cancelled') => editExpense(user!.id, e, { status });
   const remove = async () => {
     if (!window.confirm(`Delete ${e.name} and its payment history permanently? Cancelling keeps the history.`)) return;
     await api(`/expenses/${e.id}`, { method: 'DELETE' });

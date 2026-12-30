@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { addDays, type Dashboard as DashboardT, type DashboardRange, type Expense } from 'shared';
-import { api } from '../api';
+import { useAuth } from '../auth';
 import { dayDate, daysBetween, PayActions, plural, StatusPill, subtitle, sumByCurrency } from '../components/expense-bits';
 import { Icon } from '../components/Icon';
 import { Button, buttonClass, Segmented } from '../components/ui';
 import { money } from '../format';
-import { useCalendarEvents, useDashboard, useInvalidateMoney } from '../queries';
+import { editExpense } from '../outbox';
+import { useCalendarEvents, useDashboard } from '../queries';
 
 const BAND_DAYS = 10;
 
@@ -300,7 +301,7 @@ function NeedsDate({ items }: Readonly<{ items: Expense[] }>) {
 }
 
 function NeedsDateRow({ e }: Readonly<{ e: Expense }>) {
-  const invalidate = useInvalidateMoney();
+  const { user } = useAuth();
   const [date, setDate] = useState('');
   return (
     <li className="rounded-[14px] bg-surface p-3 pl-4">
@@ -320,10 +321,7 @@ function NeedsDateRow({ e }: Readonly<{ e: Expense }>) {
           variant="secondary"
           size="sm"
           disabled={!date}
-          onClick={async () => {
-            await api(`/expenses/${e.id}`, { method: 'PATCH', body: { nextDueDate: date } });
-            await invalidate();
-          }}
+          onClick={() => editExpense(user!.id, e, { nextDueDate: date })}
         >
           <Icon name="calendar" size={15} />
           Set date

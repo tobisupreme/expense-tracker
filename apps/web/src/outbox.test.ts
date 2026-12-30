@@ -20,7 +20,8 @@ vi.mock('./persist', () => ({
 }));
 
 const { api, ApiError } = await import('./api');
-const { addExpense, addNamed, deleteNamed, discardAllFor, pendingFor, renameNamed, sync, syncStatus, taxonomyView } = await import('./outbox');
+const { addExpense, addNamed, deleteNamed, discardAllFor, editedExpense, editExpense, pendingFor, renameNamed, sync, syncStatus, taxonomyView } =
+  await import('./outbox');
 const apiMock = vi.mocked(api);
 
 const taxi = { kind: 'one_off', name: 'Taxi', amountMinor: 2_500, currency: 'ngn' } as const;
@@ -158,6 +159,89 @@ describe('outbox', () => {
       deleteNamed('user-1', 'categories', { ...food, name: 'Groceries' }, [rent, other, food]);
       expect(pendingFor('user-1').map((entry) => entry.op)).toEqual(['create']);
       expect(pendingFor('user-1')[0].body).toMatchObject({ name: 'Taxi', categoryId: 'other' });
+    });
+  });
+
+  describe('editing expenses', () => {
+    const saved: Expense = {
+      id: 'gym',
+      kind: 'recurring',
+      name: 'Gym',
+      category: null,
+      provider: null,
+      amountMinor: 9_000,
+      currency: 'NGN',
+      paymentMethod: null,
+      autoRenew: false,
+      status: 'active',
+      notes: null,
+      schedule: { unit: 'month', count: 1, anchorDay: 31, endsOn: null },
+      nextDueDate: '2027-01-31',
+      missedPeriods: 0,
+      monthlyEquivalentMinor: 9_000,
+      annualEquivalentMinor: 108_000,
+      settledAt: null,
+      source: 'manual',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+    const none = () => null;
+
+    it('checks the edit against the API schema before queueing', () => {
+      expect(() => editExpense('user-1', saved, { amountMinor: -1 })).toThrow(ApiError);
+      expect(pendingFor('user-1')).toEqual([]);
+    });
+
+    it('merges edits to one expense into a single PATCH, and replaces the cached row with what comes back', async () => {
+      queryClient.setQueryData<Expense[]>(['expenses'], [saved]);
+      editExpense('user-1', saved, { amountMinor: 12_000 });
+      editExpense('user-1', saved, { status: 'cancelled' });
+      expect(pendingFor('user-1')).toMatchObject([{ op: 'update', targetId: 'gym', name: 'Gym', body: { amountMinor: 12_000, status: 'cancelled' } }]);
+      apiMock.mockImplementation(async (_path, options) => ({ ...saved, ...(options?.body as object) }) as never);
+      await sync(queryClient, 'user-1');
+      expect(apiMock).toHaveBeenCalledWith('/expenses/gym', { method: 'PATCH', body: { amountMinor: 12_000, status: 'cancelled' } });
+      expect(queryClient.getQueryData<Expense[]>(['expenses'])).toMatchObject([{ id: 'gym', amountMinor: 12_000, status: 'cancelled' }]);
+      expect(pendingFor('user-1')).toEqual([]);
+    });
+
+    it('keeps an edit the API refuses (deleted on another device) for the user to see', async () => {
+      editExpense('user-1', saved, { name: 'Gym membership' });
+      apiMock.mockRejectedValueOnce(new ApiError(404, 'Expense not found'));
+      await sync(queryClient, 'user-1');
+      expect(pendingFor('user-1')).toMatchObject([{ op: 'update', name: 'Gym membership', error: 'Expense not found' }]);
+    });
+
+    it('changes an unsynced expense’s queued create, sending it after a category added since', () => {
+      const id = addExpense('user-1', gym);
+      const food = addNamed('user-1', 'categories', 'Food');
+      editExpense('user-1', { id, name: 'Gym' }, { categoryId: food.id, amountMinor: 12_000 });
+      expect(pendingFor('user-1').map((entry) => [entry.kind, entry.op])).toEqual([
+        ['categories', 'create'],
+        ['expenses', 'create'],
+      ]);
+      expect(pendingFor('user-1')[1]).toMatchObject({ id, body: { categoryId: food.id, amountMinor: 12_000 } });
+    });
+
+    it('sends a paid one-off made recurring as an edit after its create, so its payment is kept', () => {
+      const id = addExpense('user-1', { ...taxi, paidOn: '2026-12-01' });
+      editExpense('user-1', { id, name: 'Taxi' }, { kind: 'recurring', schedule: { unit: 'week', count: 1 }, nextDueDate: '2027-01-05' });
+      expect(pendingFor('user-1').map((entry) => entry.op)).toEqual(['create', 'update']);
+    });
+
+    it('shows an edit as the API will make it, derived values included', () => {
+      const yearly = editedExpense(saved, { amountMinor: 120_000, schedule: { unit: 'year', count: 1 } }, none, none);
+      expect(yearly).toMatchObject({ monthlyEquivalentMinor: 10_000, annualEquivalentMinor: 120_000, schedule: { unit: 'year', anchorDay: 31 } });
+      expect(editedExpense(saved, { nextDueDate: '2027-02-14' }, none, none)).toMatchObject({ nextDueDate: '2027-02-14', schedule: { anchorDay: 14 } });
+      expect(editedExpense(saved, { kind: 'one_off', nextDueDate: null }, none, none)).toMatchObject({
+        kind: 'one_off',
+        schedule: null,
+        nextDueDate: null,
+        monthlyEquivalentMinor: null,
+      });
+      const finished = { ...saved, settledAt: '2027-01-31T00:00:00.000Z', schedule: { ...saved.schedule!, endsOn: '2027-01-31' } };
+      expect(editedExpense(finished, { schedule: { unit: 'month', count: 1, endsOn: null } }, none, none)).toMatchObject({
+        settledAt: null,
+        nextDueDate: '2027-02-28',
+      });
     });
   });
 });
