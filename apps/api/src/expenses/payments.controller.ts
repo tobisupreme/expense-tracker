@@ -52,9 +52,10 @@ export class PaymentsController {
       const e = await tx.expense.findUniqueOrThrow({ where: { id: p.expenseId } });
       const schedule = scheduleOf(e);
       const covered = fromDbDate(p.forDueDate);
-      if (schedule && e.nextDueDate && fromDbDate(e.nextDueDate) === advance(covered, schedule)) {
+      if (schedule && !e.settledAt && e.nextDueDate && fromDbDate(e.nextDueDate) === advance(covered, schedule)) {
         await tx.expense.update({ where: { id: e.id }, data: { nextDueDate: p.forDueDate } });
-      } else if (!schedule && e.settledAt) {
+      } else if (e.settledAt && (!schedule || (e.nextDueDate && fromDbDate(e.nextDueDate) === covered))) {
+        // A one-off, or a recurring expense's last payment (its due date stays on that last one): unpaid again.
         await tx.expense.update({ where: { id: e.id }, data: { settledAt: null } });
       }
     });

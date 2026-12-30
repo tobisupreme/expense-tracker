@@ -10,7 +10,11 @@ export const ExpenseKind = z.enum(['recurring', 'one_off']);
 export const ExpenseStatus = z.enum(['active', 'paused', 'cancelled']);
 export type ExpenseStatus = z.infer<typeof ExpenseStatus>;
 
-const ScheduleInput = z.object({ unit: IntervalUnitSchema, count: z.number().int().min(1).max(1000) });
+// endsOn: the last date it can fall due. Sending a schedule replaces it whole, so leaving it out means no end.
+const ScheduleInput = z.object({ unit: IntervalUnitSchema, count: z.number().int().min(1).max(1000), endsOn: IsoDate.nullish() });
+const endsBeforeStart = (e: { nextDueDate?: string | null; schedule?: { endsOn?: string | null } }) =>
+  !!(e.schedule?.endsOn && e.nextDueDate && e.schedule.endsOn < e.nextDueDate);
+const ENDS_BEFORE_START = { path: ['schedule'], message: 'It can’t end before its next due date' };
 const optionalText = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
 
 const ExpenseFields = z.object({
@@ -36,7 +40,7 @@ const CreateFields = ExpenseFields.extend({
 });
 
 export const ExpenseCreate = z.discriminatedUnion('kind', [
-  CreateFields.extend({ kind: z.literal('recurring'), schedule: ScheduleInput }),
+  CreateFields.extend({ kind: z.literal('recurring'), schedule: ScheduleInput }).refine((e) => !endsBeforeStart(e), ENDS_BEFORE_START),
   // One-off: either a future bill (nextDueDate) or a logged spend (paidOn), or neither yet ("needs a date").
   CreateFields.extend({ kind: z.literal('one_off'), paidOn: IsoDate.nullish() }).refine(
     (e) => !(e.paidOn && e.nextDueDate),
@@ -46,7 +50,10 @@ export const ExpenseCreate = z.discriminatedUnion('kind', [
 export type ExpenseCreate = z.input<typeof ExpenseCreate>;
 
 // `kind` converts between repeating and one-off; switching to recurring needs a schedule (checked in the service).
-export const ExpenseUpdate = ExpenseFields.partial().extend({ kind: ExpenseKind.optional(), schedule: ScheduleInput.optional() });
+// (Only checked when both arrive together; the service checks a new end against the stored date.)
+export const ExpenseUpdate = ExpenseFields.partial()
+  .extend({ kind: ExpenseKind.optional(), schedule: ScheduleInput.optional() })
+  .refine((e) => !endsBeforeStart(e), ENDS_BEFORE_START);
 export type ExpenseUpdate = z.input<typeof ExpenseUpdate>;
 
 export const ExpenseListQuery = z.object({
@@ -72,7 +79,9 @@ export const Expense = z.object({
   autoRenew: z.boolean(),
   status: ExpenseStatus,
   notes: z.string().nullable(),
-  schedule: z.object({ unit: IntervalUnitSchema, count: z.number(), anchorDay: z.number().nullable() }).nullable(),
+  schedule: z
+    .object({ unit: IntervalUnitSchema, count: z.number(), anchorDay: z.number().nullable(), endsOn: z.string().nullable() })
+    .nullable(),
   nextDueDate: z.string().nullable(),
   missedPeriods: z.number(),
   monthlyEquivalentMinor: z.number().nullable(),

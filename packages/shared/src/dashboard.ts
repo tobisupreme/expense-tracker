@@ -69,7 +69,7 @@ export function bucketize(expenses: ExpenseT[], today: string, upcomingDays: num
 export function committedTotals(expenses: ExpenseT[]): CurrencyTotal[] {
   const m = new Map<string, CurrencyTotal>();
   for (const e of expenses) {
-    if (e.status !== 'active' || e.monthlyEquivalentMinor === null) continue;
+    if (e.status !== 'active' || e.settledAt || e.monthlyEquivalentMinor === null) continue; // settled: its last payment is made
     const t = m.get(e.currency) ?? { currency: e.currency, monthlyMinor: 0, annualMinor: 0 };
     t.monthlyMinor += e.monthlyEquivalentMinor;
     t.annualMinor += e.annualEquivalentMinor ?? 0;

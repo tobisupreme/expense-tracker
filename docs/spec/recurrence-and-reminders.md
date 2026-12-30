@@ -11,6 +11,14 @@ All of these functions live in `packages/shared/recurrence.ts`. They are pure an
 
 `anchorDay` is set from `nextDueDate.day` whenever the user sets a due date. That keeps clamping from drifting: 31 Jan → 28 Feb → **31** Mar, not 28 Mar.
 
+## Ending a schedule
+A recurring expense can have an end: `schedule.endsOn`, the last date it can fall due (inclusive). Without one it repeats until it's paused or cancelled.
+- The form asks "Does it end?": never, after N payments, or on a date. "After N payments" is stored as a date: `lastOfPayments(nextDueDate, schedule, N)`, the Nth due date counting the next one as the 1st. Example: monthly from 31 Jan, 3 payments → ends 31 Mar.
+- `nextDue(date, schedule)` is `advance` that returns null past the end. Paying or skipping the last due date settles the expense (`settledAt` set, `nextDueDate` stays on that last date) instead of moving it. It then drops out of buckets, reminders, the calendar and committed totals, and shows as "Finished".
+- `occurrences` stops at the end, so projections and missed periods never count dates past it.
+- Undoing the last payment unsettles it. Giving a finished expense a later end (or none) reopens it at the next date.
+- The end can't come before the next due date (400), and a new due date can't come after the end.
+
 ## Missed periods
 `missedPeriods(nextDueDate, today, schedule)` counts the due dates `d` in the sequence starting at `nextDueDate` where `d < today`. It's 0 if `nextDueDate >= today`.
 

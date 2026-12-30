@@ -22,6 +22,7 @@ const row = (extra: Partial<ExpenseRow>): ExpenseRow => ({
   intervalUnit: 'month',
   intervalCount: 6,
   anchorDay: 15,
+  endsOn: null,
   nextDueDate: new Date('2027-01-15T00:00:00Z'),
   settledAt: null,
   source: 'manual',
@@ -40,9 +41,24 @@ function serviceWith(existing: ExpenseRow) {
         writes.push(data);
         return { ...existing, ...data };
       },
+      // Mark paid / skip: the conditional move of the due date.
+      updateMany: async ({ data }: { data: Record<string, unknown> }) => {
+        writes.push(data);
+        return { count: 1 };
+      },
+    },
+    payment: {
+      create: async ({ data }: { data: Record<string, unknown> }) => ({
+        id: 'payment-1',
+        note: null,
+        createdAt: new Date(),
+        ...data,
+        expense: { name: existing.name, category: null },
+      }),
     },
     user: { findUniqueOrThrow: async () => ({ timezone: 'UTC' }) },
   } as unknown as PrismaService;
+  (prisma as unknown as { $transaction: (run: (tx: unknown) => unknown) => unknown }).$transaction = (run) => run(prisma);
   return { service: new ExpensesService(prisma), writes };
 }
 
@@ -123,5 +139,46 @@ describe('ExpensesService.create with a client id', () => {
     const { service, inserts } = serviceFor([null, row({})], { code: 'P2002' });
     expect((await service.create('user-1', input)).id).toBe('expense-1');
     expect(inserts()).toBe(1);
+  });
+});
+
+describe('a recurring expense with an end date', () => {
+  const lastDue = row({ endsOn: new Date('2027-01-15T00:00:00Z') }); // every 6 months, next due 15 Jan, ends 15 Jan
+
+  it('settles on its last payment instead of moving to a date past the end', async () => {
+    const { service, writes } = serviceWith(lastDue);
+    await service.pay('user-1', 'expense-1', {});
+    expect(writes[0]).toEqual({ settledAt: expect.any(Date) });
+  });
+
+  it('settles when its last due date is skipped', async () => {
+    const { service, writes } = serviceWith(lastDue);
+    await service.skip('user-1', 'expense-1');
+    expect(writes[0]).toEqual({ settledAt: expect.any(Date) });
+  });
+
+  it('still moves to the next date when that is on or before the end', async () => {
+    // Every 6 months: 15 Jan → 15 Jul, the last.
+    const { service, writes } = serviceWith(row({ endsOn: new Date('2027-07-15T00:00:00Z') }));
+    await service.pay('user-1', 'expense-1', {});
+    expect(writes[0]).toEqual({ nextDueDate: new Date('2027-07-15T00:00:00Z') });
+  });
+
+  it('reopens at the next date when a finished one is given a later end', async () => {
+    const { service, writes } = serviceWith(row({ endsOn: new Date('2027-01-15T00:00:00Z'), settledAt: new Date('2027-01-15T09:00:00Z') }));
+    await service.update('user-1', 'expense-1', { schedule: { unit: 'month', count: 6, endsOn: '2027-12-31' } });
+    expect(writes[0]).toMatchObject({ settledAt: null, nextDueDate: new Date('2027-07-15T00:00:00Z'), endsOn: new Date('2027-12-31T00:00:00Z') });
+  });
+
+  it('refuses an end before the date still owed', async () => {
+    const { service } = serviceWith(row({}));
+    await expect(
+      service.update('user-1', 'expense-1', { schedule: { unit: 'month', count: 6, endsOn: '2027-01-01' } }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('refuses a due date after the end', async () => {
+    const { service } = serviceWith(lastDue);
+    await expect(service.update('user-1', 'expense-1', { nextDueDate: '2027-02-15' })).rejects.toBeInstanceOf(BadRequestException);
   });
 });

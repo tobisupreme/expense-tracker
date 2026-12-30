@@ -3,7 +3,8 @@
  * docs/spec/recurrence-and-reminders.md
  */
 export type IntervalUnit = 'day' | 'week' | 'month' | 'year'; // Zod schema of the same name lives in expenses.ts
-export type Schedule = { unit: IntervalUnit; count: number; anchorDay?: number | null };
+/** `endsOn`: the last date it can fall due (inclusive); none: it repeats until stopped. */
+export type Schedule = { unit: IntervalUnit; count: number; anchorDay?: number | null; endsOn?: string | null };
 
 export const PRESETS = {
   weekly: { unit: 'week', count: 1, label: 'Weekly' },
@@ -62,6 +63,19 @@ export function advance(date: string, s: Schedule): string {
   }
 }
 
+/** The due date after `date`, or null when that would be past the schedule's end: `date` was the last. */
+export function nextDue(date: string, s: Schedule): string | null {
+  const next = advance(date, s);
+  return s.endsOn && next > s.endsOn ? null : next;
+}
+
+/** The date of the `payments`-th due date counting `first` as the 1st: what "ends after N payments" ends on. */
+export function lastOfPayments(first: string, s: Schedule, payments: number): string {
+  let date = first;
+  for (let i = 1; i < Math.min(payments, MAX_STEPS); i++) date = advance(date, s);
+  return date;
+}
+
 const MAX_STEPS = 1000;
 
 /**
@@ -70,6 +84,7 @@ const MAX_STEPS = 1000;
  * closed-form math if that ceiling is ever hit.
  */
 export function occurrences(next: string, s: Schedule, to: string, from = next): string[] {
+  if (s.endsOn && s.endsOn < to) to = s.endsOn;
   const out: string[] = [];
   let d = next;
   for (let i = 0; i < MAX_STEPS && d <= to; i++, d = advance(d, s)) if (d >= from) out.push(d);

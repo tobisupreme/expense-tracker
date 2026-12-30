@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { advance, type ExpenseListQuery } from 'shared';
+import { advance, nextDue, type ExpenseListQuery } from 'shared';
 import type { z } from 'zod';
 import { fromDbDate, fromDbDateOrNull, toDbDate } from '../common/dates';
 import type { Prisma } from '../generated/prisma/client';
@@ -109,12 +109,13 @@ export class ExpensesService {
     };
 
     if (dto.kind === 'recurring') {
-      const { unit, count } = dto.schedule;
+      const { unit, count, endsOn } = dto.schedule;
       const row = await this.prisma.expense.create({
         data: {
           ...base,
           intervalUnit: unit,
           intervalCount: count,
+          endsOn: endsOn ? toDbDate(endsOn) : null,
           anchorDay: anchored(unit) && dto.nextDueDate ? dayOf(dto.nextDueDate) : null,
         },
         include: expenseInclude,
@@ -166,7 +167,7 @@ export class ExpensesService {
       data.kind = kind;
       if (kind === 'one_off') {
         // Past payments stay in its history; only the schedule goes.
-        Object.assign(data, { intervalUnit: null, intervalCount: null, anchorDay: null, autoRenew: false });
+        Object.assign(data, { intervalUnit: null, intervalCount: null, anchorDay: null, endsOn: null, autoRenew: false });
       } else {
         data.settledAt = null;
         // A paid one-off's old due date is spent; without a new one it lands in "Needs a date".
@@ -179,6 +180,12 @@ export class ExpensesService {
       if (dto.schedule) {
         data.intervalUnit = dto.schedule.unit;
         data.intervalCount = dto.schedule.count;
+        data.endsOn = dto.schedule.endsOn ? toDbDate(dto.schedule.endsOn) : null;
+        if (e.kind === 'recurring' && dto.nextDueDate === undefined) this.applyEnd(e, dto.schedule, data);
+      }
+      const endsOn = dto.schedule ? dto.schedule.endsOn : fromDbDateOrNull(e.endsOn);
+      if (dto.nextDueDate && endsOn && dto.nextDueDate > endsOn) {
+        throw new BadRequestException([{ path: 'nextDueDate', message: 'That’s after it ends' }]);
       }
       if (dto.nextDueDate !== undefined) {
         data.nextDueDate = dto.nextDueDate ? toDbDate(dto.nextDueDate) : null;
@@ -194,23 +201,41 @@ export class ExpensesService {
     return this.dto(userId, await this.prisma.expense.update({ where: { id }, data, include: expenseInclude }));
   }
 
+  /**
+   * A new end on a recurring expense whose due date isn't changing too. If it had finished (its last
+   * payment made), a later end reopens it at the next date; otherwise the end can't come before the
+   * date still owed.
+   */
+  private applyEnd(e: ExpenseRow, schedule: NonNullable<UpdateInput['schedule']>, data: Prisma.ExpenseUncheckedUpdateInput) {
+    const stored = fromDbDateOrNull(e.nextDueDate);
+    const endsOn = schedule.endsOn ?? null;
+    if (!stored) return;
+    if (e.settledAt) {
+      const reopenOn = advance(stored, { ...schedule, anchorDay: e.anchorDay });
+      if (!endsOn || reopenOn <= endsOn) Object.assign(data, { settledAt: null, nextDueDate: toDbDate(reopenOn) });
+    } else if (endsOn && endsOn < stored) {
+      throw new BadRequestException([{ path: 'schedule', message: 'It can’t end before its next due date' }]);
+    }
+  }
+
   async remove(userId: string, id: string) {
     await this.find(userId, id);
     await this.prisma.expense.delete({ where: { id } }); // payments cascade
   }
 
-  /** Mark paid: record a payment and (recurring) advance one period, or (one-off) settle it. */
+  /** Mark paid: record a payment and (recurring) advance one period, or settle it (a one-off, or a recurring one's last). */
   async pay(userId: string, id: string, dto: PayInput) {
     const e = await this.find(userId, id);
     const due = this.assertActionable(e);
     const today = await userToday(this.prisma, userId);
     const schedule = scheduleOf(e);
+    const after = schedule && nextDue(due, schedule);
 
     const [, payment] = await this.prisma.$transaction(async (tx) => {
       // Conditional update: if another request already moved this due date, fail instead of double-paying.
       const { count } = await tx.expense.updateMany({
         where: { id, nextDueDate: toDbDate(due), settledAt: null },
-        data: schedule ? { nextDueDate: toDbDate(advance(due, schedule)) } : { settledAt: new Date() },
+        data: after ? { nextDueDate: toDbDate(after) } : { settledAt: new Date() },
       });
       if (count === 0) throw new ConflictException('This expense changed in the meantime. Refresh and try again.');
       const p = await tx.payment.create({
@@ -230,15 +255,16 @@ export class ExpensesService {
     return { expense: await this.get(userId, id), payment: toPaymentDto(payment) };
   }
 
-  /** Skip: advance a recurring expense one period without recording a payment. */
+  /** Skip: advance a recurring expense one period without recording a payment. Skipping its last settles it. */
   async skip(userId: string, id: string) {
     const e = await this.find(userId, id);
     const schedule = scheduleOf(e);
     if (!schedule) throw new ConflictException('Only recurring expenses can be skipped');
     const due = this.assertActionable(e);
+    const after = nextDue(due, schedule);
     const { count } = await this.prisma.expense.updateMany({
-      where: { id, nextDueDate: toDbDate(due) },
-      data: { nextDueDate: toDbDate(advance(due, schedule)) },
+      where: { id, nextDueDate: toDbDate(due), settledAt: null },
+      data: after ? { nextDueDate: toDbDate(after) } : { settledAt: new Date() },
     });
     if (count === 0) throw new ConflictException('This expense changed in the meantime. Refresh and try again.');
     return this.get(userId, id);

@@ -51,7 +51,7 @@ Both resources have the same shape: `GET /categories`, `POST {name}`, `PATCH /:i
   "amountMinor": 12000000, "currency": "NGN",
   "paymentMethod": {"id":"…","name":"Bank Transfer"},
   "autoRenew": true, "status": "active", "notes": null,
-  "schedule": {"unit":"month","count":1,"anchorDay":1},
+  "schedule": {"unit":"month","count":1,"anchorDay":1,"endsOn":null},
   "nextDueDate": "2026-10-01",
   "missedPeriods": 2,
   "monthlyEquivalentMinor": 12000000,
@@ -63,7 +63,7 @@ Both resources have the same shape: `GET /categories`, `POST {name}`, `PATCH /:i
 | Method | Path | Notes |
 |--------|------|-------|
 | GET | /expenses | Query: `status`, `kind`, `categoryId`, `q`, `sort=nextDueDate\|amount\|name`, `order`. No pagination in v1. |
-| POST | /expenses | `kind`, `name`, `amountMinor`, `currency`, plus optional fields. Recurring needs `schedule{unit,count}`; `nextDueDate` is optional and `anchorDay` is derived from it. One-off takes either `nextDueDate` (its due date), or `paidOn` (logged spend: creates a payment and sets `settledAt`). |
+| POST | /expenses | `kind`, `name`, `amountMinor`, `currency`, plus optional fields. Recurring needs `schedule{unit,count}`, with an optional `endsOn` (its last due date, not before `nextDueDate`); `nextDueDate` is optional and `anchorDay` is derived from it. One-off takes either `nextDueDate` (its due date), or `paidOn` (logged spend: creates a payment and sets `settledAt`). |
 | GET | /expenses/:id | |
 | PATCH | /expenses/:id | Any field. Changing `nextDueDate` resets `anchorDay`. `kind` converts the expense:<br>- **to one-off:** the schedule and `anchorDay` are cleared and `autoRenew` turns off. Payments are kept. A `schedule` is rejected.<br>- **to recurring:** `schedule` is required (400 otherwise) and `settledAt` is cleared. A paid one-off without a new `nextDueDate` ends up with none ("Needs a date"). |
 | DELETE | /expenses/:id | Hard delete that cascades to payments. The UI suggests "Cancel" instead. |
