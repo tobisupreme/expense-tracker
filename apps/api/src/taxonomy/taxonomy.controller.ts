@@ -1,5 +1,5 @@
 import { Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
-import { NamedItemRequest, type NamedItem } from 'shared';
+import { NamedItemCreate, NamedItemRequest, type NamedItem } from 'shared';
 import { UserId } from '../common/auth.decorators';
 import { ZodPipe } from '../common/zod.pipe';
 import { PrismaService } from '../prisma/prisma.service';
@@ -27,9 +27,20 @@ abstract class NamedItemsController {
   }
 
   @Post()
-  async create(@UserId() userId: string, @Body(new ZodPipe(NamedItemRequest)) body: Body) {
+  /**
+   * Idempotent when the client sends an id: a retry of a create that already landed returns that row.
+   * ponytail: two retries racing past the lookup hit the unique index (500); the client retries and finds it.
+   */
+  async create(@UserId() userId: string, @Body(new ZodPipe(NamedItemCreate)) body: Body & { id?: string }) {
+    if (body.id) {
+      const existing = (await this.table.findFirst({ where: { id: body.id }, select: { id: true, name: true, userId: true } })) as
+        | (NamedItem & { userId: string })
+        | null;
+      if (existing?.userId === userId) return { id: existing.id, name: existing.name };
+      if (existing) throw new ConflictException('That id is taken');
+    }
     await this.assertUnique(userId, body.name);
-    return this.table.create({ data: { userId, name: body.name }, select: { id: true, name: true } });
+    return this.table.create({ data: { userId, name: body.name, ...(body.id && { id: body.id }) }, select: { id: true, name: true } });
   }
 
   @Patch(':id')

@@ -164,6 +164,8 @@ export type PayResponse = z.infer<typeof PayResponse>;
 export const NamedItem = Named;
 export type NamedItem = z.infer<typeof Named>;
 export const NamedItemRequest = z.object({ name: z.string().trim().min(1, 'Name is required').max(60) });
+/** A create may carry the id the client gave it (offline adds), so a retried create isn't added twice. */
+export const NamedItemCreate = NamedItemRequest.extend({ id: z.uuid().optional() });
 
 export const DEFAULT_CATEGORIES = ['Housing', 'Utilities', 'Finance', 'Health', 'Subscriptions', 'Other'];
 export const DEFAULT_PAYMENT_METHODS = ['Bank Transfer', 'Debit Card', 'Credit Card', 'Cash', 'Other'];

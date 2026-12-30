@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Expense } from 'shared';
+import type { Expense, NamedItem } from 'shared';
 
 vi.mock('./api', () => {
   class ApiError extends Error {
@@ -20,7 +20,7 @@ vi.mock('./persist', () => ({
 }));
 
 const { api, ApiError } = await import('./api');
-const { addExpense, discardAllFor, pendingFor, sync } = await import('./outbox');
+const { addExpense, addNamed, discardAllFor, pendingFor, sync } = await import('./outbox');
 const apiMock = vi.mocked(api);
 
 const taxi = { kind: 'one_off', name: 'Taxi', amountMinor: 2_500, currency: 'ngn' } as const;
@@ -73,5 +73,38 @@ describe('outbox', () => {
     await sync(queryClient, 'user-1');
     expect(apiMock).not.toHaveBeenCalled();
     discardAllFor('user-2');
+  });
+
+  it('sends a category added offline before the expense that uses it', async () => {
+    const food = addNamed('user-1', 'categories', ' Food ');
+    addExpense('user-1', { ...taxi, categoryId: food.id });
+    queryClient.setQueryData<NamedItem[]>(['categories'], []);
+    apiMock.mockImplementation(async (_path, options) => options?.body as never);
+    await sync(queryClient, 'user-1');
+    expect(apiMock.mock.calls.map(([path, options]) => [path, (options?.body as { id: string }).id])).toEqual([
+      ['/categories', food.id],
+      ['/expenses', expect.any(String)],
+    ]);
+    expect(apiMock.mock.calls[1][1]?.body).toMatchObject({ categoryId: food.id });
+    expect(queryClient.getQueryData(['categories'])).toEqual([{ id: food.id, name: 'Food' }]);
+    expect(pendingFor('user-1')).toEqual([]);
+  });
+
+  it('uses the existing category when another device took the name meanwhile', async () => {
+    const food = addNamed('user-1', 'categories', 'Food');
+    addExpense('user-1', { ...taxi, categoryId: food.id });
+    const existing = { id: 'server-food', name: 'food' };
+    apiMock
+      .mockRejectedValueOnce(new ApiError(409, '"food" already exists'))
+      .mockResolvedValueOnce([existing] as never)
+      .mockImplementationOnce(async (_path, options) => options?.body as never);
+    await sync(queryClient, 'user-1');
+    expect(apiMock.mock.calls[2]).toEqual(['/expenses', { body: expect.objectContaining({ categoryId: 'server-food' }) }]);
+    expect(pendingFor('user-1')).toEqual([]);
+  });
+
+  it('refuses a name the user already has, without queueing it', () => {
+    expect(() => addNamed('user-1', 'payment-methods', 'cash', [{ id: 'cash', name: 'Cash' }])).toThrow('"Cash" already exists');
+    expect(pendingFor('user-1')).toEqual([]);
   });
 });

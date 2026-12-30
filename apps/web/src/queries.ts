@@ -18,12 +18,17 @@ import {
 } from 'shared';
 import { api } from './api';
 import { useAuth } from './auth';
-import { pendingRows, useOutbox } from './outbox';
+import { byName, pendingRows, useOutbox } from './outbox';
 
 export type Taxonomy = 'categories' | 'payment-methods';
 
-export const useTaxonomy = (kind: Taxonomy) =>
-  useQuery({ queryKey: [kind], queryFn: () => api<NamedItem[]>(`/${kind}`), staleTime: 60_000 });
+/** The API's list plus any added on this device that haven't synced yet, by name. */
+export function useTaxonomy(kind: Taxonomy) {
+  const query = useQuery({ queryKey: [kind], queryFn: () => api<NamedItem[]>(`/${kind}`), staleTime: 60_000 });
+  const pending = useOutbox(useAuth().user?.id).flatMap((entry) => (entry.kind === kind ? [{ id: entry.id, name: entry.body.name }] : []));
+  if (!pending.length) return query;
+  return { ...query, data: byName(withPending(query.data ?? [], pending, byId)) };
+}
 
 /*
  * Every expense and every payment is fetched whole and kept on the device; each screen is worked out
