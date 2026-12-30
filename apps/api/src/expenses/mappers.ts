@@ -5,9 +5,9 @@ import type { Prisma } from '../generated/prisma/client';
 export const expenseInclude = { category: true, paymentMethod: true } satisfies Prisma.ExpenseInclude;
 export type ExpenseRow = Prisma.ExpenseGetPayload<{ include: typeof expenseInclude }>;
 
-export function scheduleOf(e: Pick<ExpenseRow, 'intervalUnit' | 'intervalCount' | 'anchorDay'>) {
+export function scheduleOf(e: Pick<ExpenseRow, 'intervalUnit' | 'intervalCount' | 'anchorDay' | 'endsOn'>) {
   return e.intervalUnit && e.intervalCount
-    ? { unit: e.intervalUnit, count: e.intervalCount, anchorDay: e.anchorDay }
+    ? { unit: e.intervalUnit, count: e.intervalCount, anchorDay: e.anchorDay, endsOn: fromDbDateOrNull(e.endsOn) }
     : null;
 }
 

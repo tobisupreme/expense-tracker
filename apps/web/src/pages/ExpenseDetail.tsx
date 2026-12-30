@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams } from 'react-router';
-import { advance, type Expense } from 'shared';
+import { nextDue, type Expense } from 'shared';
 import { api } from '../api';
 import { canPay, dayDate, daysBetween, PayActions, plural, scheduleLabel, StatusPill, sumByCurrency, useToday } from '../components/expense-bits';
 import { Icon } from '../components/Icon';
@@ -40,6 +40,7 @@ export function ExpenseDetail() {
   const facts: [string, string | null, 'money' | 'text'][] = [
     ['Amount', money(e.amountMinor, e.currency), 'money'],
     ['Schedule', scheduleLabel(e), 'text'],
+    ['Last due date', e.schedule?.endsOn ? longDate(e.schedule.endsOn) : null, 'text'],
     ['Monthly equivalent', e.monthlyEquivalentMinor !== null ? money(e.monthlyEquivalentMinor, e.currency) : null, 'money'],
     ['Annual cost', e.annualEquivalentMinor !== null ? money(e.annualEquivalentMinor, e.currency) : null, 'money'],
     ['Category', e.category?.name ?? 'Uncategorised', 'text'],
@@ -83,9 +84,7 @@ export function ExpenseDetail() {
             <p className="text-[15px] font-semibold text-on-blue-muted">Due {dayDate(e.nextDueDate!, today)}</p>
             <p className="display mt-1 text-[44px] leading-none tracking-[-0.02em] lg:text-[56px]">{money(e.amountMinor, e.currency)}</p>
             <p className="mt-2.5 text-sm text-on-blue-muted md:text-[15px]">
-              {e.schedule
-                ? `Paying it moves the next due date to ${dayDate(advance(e.nextDueDate!, e.schedule), today)}.`
-                : 'Paying it settles this one-off expense.'}
+              {payHint(e, today)}
             </p>
           </div>
           <div className="md:shrink-0">
@@ -130,10 +129,17 @@ export function ExpenseDetail() {
   );
 }
 
+function payHint(e: Expense, today: string) {
+  if (!e.schedule) return 'Paying it settles this one-off expense.';
+  const next = nextDue(e.nextDueDate!, e.schedule);
+  return next ? `Paying it moves the next due date to ${dayDate(next, today)}.` : 'This is its last payment. Paying it finishes it.';
+}
+
 /** "Overdue since Fri 20 Nov, 2 days ago." and friends. */
 function StatusLine({ e, today }: { e: Expense; today: string }) {
   const cls = 'mt-2 text-[15px] font-semibold sm:text-[17px]';
   if (e.status === 'cancelled') return <p className={`${cls} text-muted`}>Cancelled. Its payment history is kept.</p>;
+  if (e.settledAt && e.schedule) return <p className={`${cls} text-mint-text`}>Finished. Its last payment was due {longDate(e.nextDueDate!)}.</p>;
   if (e.settledAt) return <p className={`${cls} text-mint-text`}>Paid on {longDate(e.settledAt.slice(0, 10))}. Nothing more to pay.</p>;
   if (!e.nextDueDate) return <p className={`${cls} text-text`}>Needs a date. No reminders until it has one.</p>;
   const n = daysBetween(today, e.nextDueDate);

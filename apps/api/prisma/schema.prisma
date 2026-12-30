@@ -182,6 +182,8 @@ model Expense {
   intervalUnit    IntervalUnit? @map("interval_unit")
   intervalCount   Int?          @map("interval_count")
   anchorDay       Int?          @map("anchor_day")
+  /// Recurring: the last date it can fall due; null repeats until stopped.
+  endsOn          DateTime?     @map("ends_on") @db.Date
   nextDueDate     DateTime?     @map("next_due_date") @db.Date
   settledAt       DateTime?     @map("settled_at") @db.Timestamptz
   source          ExpenseSource @default(manual)

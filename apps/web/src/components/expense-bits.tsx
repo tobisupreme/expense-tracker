@@ -51,6 +51,7 @@ export function summarySentence({
   kind,
   schedule,
   due,
+  endsOn = null,
   paidOn = '',
   status = 'active',
   today,
@@ -59,6 +60,7 @@ export function summarySentence({
   kind: Expense['kind'];
   schedule: { unit: IntervalUnit; count: number };
   due: string;
+  endsOn?: string | null;
   paidOn?: string;
   status?: Expense['status'];
   today: string;
@@ -72,7 +74,8 @@ export function summarySentence({
   };
   if (kind === 'recurring') {
     const every = schedule.count === 1 ? `every ${schedule.unit}` : perText(schedule);
-    return due ? `Repeats ${every} from ${dayDate(due)}. ${remind(due)}` : `Repeats ${every}. No reminders until it has a due date.`;
+    const until = endsOn ? ` until ${dayDate(endsOn)}` : '';
+    return due ? `Repeats ${every} from ${dayDate(due)}${until}. ${remind(due)}` : `Repeats ${every}. No reminders until it has a due date.`;
   }
   if (paidOn) {
     const when = paidOn === today ? 'today' : `on ${dayDate(paidOn)}`;
@@ -92,7 +95,7 @@ export function StatusBadge({ status }: { status: Expense['status'] }) {
 export function statusOf(e: Expense, today: string): { tone: PillTone; label: string } {
   if (e.status === 'cancelled') return { tone: 'muted', label: 'Cancelled' };
   if (e.status === 'paused') return { tone: 'muted', label: 'Paused' };
-  if (e.settledAt) return { tone: 'paid', label: 'Paid' };
+  if (e.settledAt) return { tone: 'paid', label: e.schedule ? 'Finished' : 'Paid' };
   if (!e.nextDueDate) return { tone: 'muted', label: 'No date' };
   if (e.nextDueDate < today) return { tone: 'overdue', label: 'Overdue' };
   if (e.nextDueDate === today) return { tone: 'today', label: 'Due today' };

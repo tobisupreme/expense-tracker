@@ -53,6 +53,7 @@ Holds both verification and reset tokens.
 | interval_unit | enum(`day`,`week`,`month`,`year`) null | recurring only |
 | interval_count | int null | ≥ 1; recurring only |
 | anchor_day | int null | 1–31; day-of-month anchor for month/year units |
+| ends_on | date null | recurring: the last date it can fall due; null repeats until stopped |
 | next_due_date | date null | recurring: next unpaid occurrence. one-off: due date, or null if logged as already paid |
 | settled_at | timestamptz null | one-off only: set when paid |
 | source | enum(`manual`,`import`) | default manual; used by admin analytics |
@@ -60,7 +61,7 @@ Holds both verification and reset tokens.
 
 DB check constraints:
 - `kind = 'recurring'` ⇒ `interval_unit` and `interval_count` are not null.
-- `kind = 'one_off'` ⇒ `interval_unit`, `interval_count` and `anchor_day` are null.
+- `kind = 'one_off'` ⇒ `interval_unit`, `interval_count`, `anchor_day` and `ends_on` are null.
 
 Presets are not stored, because they map onto (unit, count):
 | Preset | unit | count |

@@ -341,6 +341,7 @@ function pendingExpense({ id, body, createdAt }: ExpenseEntry, category: NamedIt
       ? {
           ...body.schedule,
           anchorDay: anchored(body.schedule.unit) && body.nextDueDate ? Number(body.nextDueDate.slice(8, 10)) : null,
+          endsOn: body.schedule.endsOn ?? null,
         }
       : null;
   const paid = body.kind === 'one_off' && !!body.paidOn;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, annualEquivalent, describeSchedule, missedPeriods, monthlyEquivalent, occurrences } from './recurrence.js';
+import { advance, annualEquivalent, describeSchedule, lastOfPayments, missedPeriods, monthlyEquivalent, nextDue, occurrences } from './recurrence.js';
 
 const monthly = (anchorDay?: number) => ({ unit: 'month' as const, count: 1, anchorDay });
 
@@ -61,4 +61,25 @@ it('describes schedules', () => {
   expect(describeSchedule('month', 6)).toBe('Biannual');
   expect(describeSchedule('week', 2)).toBe('Every 2 weeks');
   expect(describeSchedule('day', 1)).toBe('Every day');
+});
+
+describe('an end date', () => {
+  // Monthly for 3 months only: 31 Jan, 28 Feb, 31 Mar.
+  const threeMonths = { ...monthly(31), endsOn: '2027-03-31' };
+
+  it('ends after N payments on the Nth due date', () => {
+    expect(lastOfPayments('2027-01-31', monthly(31), 3)).toBe('2027-03-31');
+    expect(lastOfPayments('2027-01-31', monthly(31), 1)).toBe('2027-01-31');
+  });
+
+  it('has no next due date after the last', () => {
+    expect(nextDue('2027-02-28', threeMonths)).toBe('2027-03-31');
+    expect(nextDue('2027-03-31', threeMonths)).toBeNull();
+    expect(nextDue('2027-03-31', monthly(31))).toBe('2027-04-30');
+  });
+
+  it('stops projecting and counting missed periods at the end', () => {
+    expect(occurrences('2027-01-31', threeMonths, '2027-12-31')).toEqual(['2027-01-31', '2027-02-28', '2027-03-31']);
+    expect(missedPeriods('2027-01-31', '2027-12-01', threeMonths)).toBe(3);
+  });
 });

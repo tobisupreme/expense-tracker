@@ -6,6 +6,8 @@ import {
   annualEquivalent,
   describeSchedule,
   isCurrency,
+  lastOfPayments,
+  occurrences,
   parseAmount,
   presetOf,
   PRESETS,
@@ -45,6 +47,10 @@ type FormState = {
   customCount: string;
   customUnit: IntervalUnit;
   nextDueDate: string;
+  /** Recurring: whether it stops, and when: after a number of payments, or on a last due date. */
+  ends: 'never' | 'after' | 'on';
+  endAfter: string;
+  endsOn: string;
   oneOffMode: 'due' | 'paid' | 'none';
   paidOn: string;
   autoRenew: boolean;
@@ -73,6 +79,9 @@ function initial(e: Expense | undefined, today: string): FormState {
     customCount: String(e?.schedule?.count ?? 2),
     customUnit: e?.schedule?.unit ?? 'week',
     nextDueDate: e?.nextDueDate ?? '',
+    ends: e?.schedule?.endsOn ? 'on' : 'never',
+    endAfter: '3',
+    endsOn: e?.schedule?.endsOn ?? '',
     oneOffMode: 'due',
     paidOn: today,
     autoRenew: e?.autoRenew ?? false,
@@ -114,7 +123,8 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
     f.preset === 'custom'
       ? { unit: f.customUnit, count: Math.max(1, Number(f.customCount) || 1) }
       : { unit: PRESETS[f.preset].unit, count: PRESETS[f.preset].count };
-  const preview = f.kind === 'recurring' && f.nextDueDate ? nextDates(f.nextDueDate, schedule) : [];
+  const endsOn = endOf(f, schedule);
+  const preview = f.kind === 'recurring' && f.nextDueDate ? nextDates(f.nextDueDate, schedule).filter((date) => !endsOn || date <= endsOn) : [];
 
   const chooseKind = (kind: FormState['kind']) =>
     // A paid one-off's old due date is spent: turning it into a repeating bill asks for the next one.
@@ -135,6 +145,10 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
     if (!amountMinor) {
       return setError(new ApiError(400, 'Please fix the highlighted fields', isCurrency(currency) ? { amountMinor: 'Enter a valid amount' } : { currency: 'Unknown currency code' }));
     }
+    if (f.kind === 'recurring' && f.ends !== 'never' && !endsOn) {
+      const endsError = f.ends === 'after' ? 'Pick when it’s next due first: payments count from then' : 'Pick the last date it’s due';
+      return setError(new ApiError(400, 'Please fix the highlighted fields', { endsOn: endsError }));
+    }
     const common = {
       name: f.name,
       provider: f.provider || null,
@@ -150,11 +164,11 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
       ? {
           ...common,
           ...(f.kind !== existing.kind && { kind: f.kind }),
-          ...(f.kind === 'recurring' && { schedule }),
+          ...(f.kind === 'recurring' && { schedule: { ...schedule, endsOn } }),
           ...(!(paidOneOff && f.kind === 'one_off') && { nextDueDate: f.nextDueDate || null }),
         }
       : f.kind === 'recurring'
-        ? { ...common, kind: 'recurring', schedule, nextDueDate: f.nextDueDate || null }
+        ? { ...common, kind: 'recurring', schedule: { ...schedule, endsOn }, nextDueDate: f.nextDueDate || null }
         : {
             ...common,
             kind: 'one_off',
@@ -196,6 +210,7 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
           kind: f.kind,
           schedule,
           due: !existing && !recurring && f.oneOffMode !== 'due' ? '' : f.nextDueDate,
+          endsOn: recurring ? endsOn : null,
           paidOn: loggedPaidOn,
           status: f.status,
           today,
@@ -207,6 +222,9 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
     recurring && amountMinor ? ['A year', money(annualEquivalent(amountMinor, schedule.unit, schedule.count), currency)] : null,
     loggedPaidOn ? ['Counts towards', monthName(loggedPaidOn)] : null,
     categoryName ? ['Category', categoryName] : null,
+    recurring && endsOn && f.nextDueDate
+      ? ['Payments', `${occurrences(f.nextDueDate, { ...anchoredTo(f.nextDueDate, schedule), endsOn }, endsOn).length}, the last on ${shortDate(endsOn)}`]
+      : null,
     preview.length ? ['After that', preview.map(shortDate).join(', ')] : null,
   ].filter((x): x is string[] => !!x);
   const newLabel = loggedPaidOn ? 'Log expense' : 'Add expense';
@@ -357,7 +375,7 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
                 { value: 'yearly', label: 'Yearly' },
                 { value: 'custom', label: 'Custom', icon: <Icon name="sliders-horizontal" size={16} /> },
               ]}
-              error={fields.schedule}
+              error={f.ends === 'never' ? fields.schedule : undefined}
             />
             {often === 'custom' && (
               <div className="mt-4 flex max-w-sm items-end gap-2">
@@ -374,6 +392,40 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
         )}
 
         {whenSection()}
+
+        {recurring && (
+          <div>
+            <ChipGroup
+              legend="Does it end?"
+              value={f.ends}
+              onChange={(v) => set('ends', v)}
+              options={[
+                { value: 'never', label: 'No, it keeps going' },
+                { value: 'after', label: 'After a number of payments' },
+                { value: 'on', label: 'On a date' },
+              ]}
+              error={f.ends === 'never' ? undefined : (fields.endsOn ?? fields.schedule)}
+            />
+            {f.ends === 'after' && (
+              <div className="mt-4 max-w-xs">
+                <Field
+                  label={existing ? 'Payments left, counting the next one' : 'Payments'}
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={f.endAfter}
+                  onChange={(e) => set('endAfter', e.target.value)}
+                  hint={endsOn ? `The last one is due ${dayDate(endsOn)}.` : 'Counted from when it’s next due.'}
+                />
+              </div>
+            )}
+            {f.ends === 'on' && (
+              <div className="mt-4 max-w-xs">
+                <Field label="Last due date" type="date" min={f.nextDueDate || undefined} value={f.endsOn} onChange={(e) => set('endsOn', e.target.value)} />
+              </div>
+            )}
+          </div>
+        )}
 
         <TaxonomyChips kind="categories" legend="Category" value={f.categoryId} onChange={(v) => set('categoryId', v)} error={fields.categoryId} />
 
@@ -533,6 +585,17 @@ function DateQuestion({
       {hint && <p className="mt-2.5 text-sm text-muted">{hint}</p>}
     </div>
   );
+}
+
+/** Month and year steps keep to the first date's day (31 Jan → 28 Feb → 31 Mar), as the API anchors them. */
+const anchoredTo = (start: string, s: { unit: IntervalUnit; count: number }) => ({ ...s, anchorDay: Number(start.slice(8, 10)) });
+
+/** The last date it can fall due, as the form's "Does it end?" answer sets it; null: no end (or not enough to work it out). */
+function endOf(f: FormState, s: { unit: IntervalUnit; count: number }): string | null {
+  if (f.kind !== 'recurring') return null;
+  if (f.ends === 'on') return f.endsOn || null;
+  if (f.ends === 'after' && f.nextDueDate) return lastOfPayments(f.nextDueDate, anchoredTo(f.nextDueDate, s), Math.max(1, Math.round(Number(f.endAfter)) || 1));
+  return null;
 }
 
 function nextDates(start: string, s: { unit: IntervalUnit; count: number }) {
