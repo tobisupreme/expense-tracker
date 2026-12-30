@@ -182,11 +182,9 @@ function ExpenseForm({ existing }: Readonly<{ existing?: Expense }>) {
   });
   const shownCurrency = isCurrency(currency) ? currency : 'NGN';
   const amountText = money(amountMinor ?? 0, amountMinor ? currency : shownCurrency);
-  const newLabel = loggedPaidOn ? 'Log expense' : 'Add expense';
-  const idleLabel = existing ? 'Save changes' : newLabel;
-  const submitLabel = pending ? 'Saving…' : idleLabel;
+  const text = pageText(existing, !!loggedPaidOn);
+  const submitLabel = pending ? 'Saving…' : text.submit;
   const onBlueButton = 'inline-flex w-full items-center justify-center rounded-full bg-on-blue-panel font-bold text-ink transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60';
-  const backTo = existing ? `/expenses/${existing.id}` : '/expenses';
 
 
   return (
@@ -194,16 +192,16 @@ function ExpenseForm({ existing }: Readonly<{ existing?: Expense }>) {
       <div className="flex min-w-0 flex-col gap-9">
         <header>
           <div className="flex items-center justify-between">
-            <Link to={backTo} className="inline-flex items-center gap-1 text-[15px] font-medium text-ink lg:text-sm lg:text-muted lg:hover:text-ink">
+            <Link to={text.backTo} className="inline-flex items-center gap-1 text-[15px] font-medium text-ink lg:text-sm lg:text-muted lg:hover:text-ink">
               <Icon name="chevron-left" size={16} />
-              {existing ? existing.name : 'Expenses'}
+              {text.back}
             </Link>
             <button type="button" onClick={() => navigate(-1)} aria-label="Cancel" className="-m-2 p-2 text-ink lg:hidden">
               <Icon name="x" size={22} />
             </button>
           </div>
-          <h1 className="display mt-5 text-[34px] tracking-[-0.03em] sm:text-[40px] lg:mt-4 lg:text-[48px]">{existing ? `Edit ${existing.name}` : 'Add an expense'}</h1>
-          <p className="mt-2 text-[15px] text-text sm:text-[17px]">{existing ? 'Change what you need. Everything else stays as it is.' : 'Four quick answers. Everything else is optional.'}</p>
+          <h1 className="display mt-5 text-[34px] tracking-[-0.03em] sm:text-[40px] lg:mt-4 lg:text-[48px]">{text.title}</h1>
+          <p className="mt-2 text-[15px] text-text sm:text-[17px]">{text.sub}</p>
         </header>
 
         {error && <Alert>{error.message}</Alert>}
@@ -434,23 +432,47 @@ type SummaryParts = {
   leadDays: number;
 };
 
+/** What the form, and the page around it, say for a new expense or an edit. */
+function pageText(existing: Expense | undefined, loggingPaid: boolean) {
+  if (existing) {
+    return {
+      back: existing.name,
+      backTo: `/expenses/${existing.id}`,
+      title: `Edit ${existing.name}`,
+      sub: 'Change what you need. Everything else stays as it is.',
+      submit: 'Save changes',
+    };
+  }
+  return {
+    back: 'Expenses',
+    backTo: '/expenses',
+    title: 'Add an expense',
+    sub: 'Four quick answers. Everything else is optional.',
+    submit: loggingPaid ? 'Log expense' : 'Add expense',
+  };
+}
+
+/** The summary's sentence: how often it repeats and when, or when it was paid. */
+function sentenceFor(f: FormState, { existing, schedule, endsOn, paidOneOff, lastPaidOn, loggedPaidOn, today, leadDays }: SummaryParts) {
+  const recurring = f.kind === 'recurring';
+  if (paidOneOff && !recurring) return `Paid once, on ${dayDate(lastPaidOn!)}. It won’t send any reminders.`;
+  return summarySentence({
+    kind: f.kind,
+    schedule,
+    due: !existing && !recurring && f.oneOffMode !== 'due' ? '' : f.nextDueDate,
+    endsOn: recurring ? endsOn : null,
+    paidOn: loggedPaidOn,
+    status: f.status,
+    today,
+    leadDays,
+  });
+}
+
 /** The live summary beside the form: one sentence, and a few facts (yearly cost, payments left, next dates). */
 function summaryOf(f: FormState, parts: SummaryParts) {
-  const { existing, schedule, endsOn, paidOneOff, lastPaidOn, loggedPaidOn, amountMinor, currency, categoryName, today, leadDays } = parts;
+  const { schedule, endsOn, loggedPaidOn, amountMinor, currency, categoryName } = parts;
   const recurring = f.kind === 'recurring';
-  const sentence =
-    paidOneOff && !recurring
-      ? `Paid once, on ${dayDate(lastPaidOn!)}. It won’t send any reminders.`
-      : summarySentence({
-          kind: f.kind,
-          schedule,
-          due: !existing && !recurring && f.oneOffMode !== 'due' ? '' : f.nextDueDate,
-          endsOn: recurring ? endsOn : null,
-          paidOn: loggedPaidOn,
-          status: f.status,
-          today,
-          leadDays,
-        });
+  const sentence = sentenceFor(f, parts);
   const preview = recurring && f.nextDueDate ? nextDates(f.nextDueDate, schedule).filter((date) => !endsOn || date <= endsOn) : [];
   const facts = [
     recurring && amountMinor ? ['A year', money(annualEquivalent(amountMinor, schedule.unit, schedule.count), currency)] : null,
