@@ -26,6 +26,26 @@ function assertScheduleFits(e: ExpenseRow, kind: ExpenseRow['kind'], dto: Update
 }
 
 /** The plain fields a PATCH sets. */
+/** The due date and month-end anchor an update writes: a new date re-anchors; a new schedule alone keeps the anchor. */
+function dueDateChanges(e: ExpenseRow, dto: UpdateInput, unit: string): Prisma.ExpenseUncheckedUpdateInput {
+  if (dto.nextDueDate !== undefined) {
+    return {
+      nextDueDate: dto.nextDueDate ? toDbDate(dto.nextDueDate) : null,
+      anchorDay: anchored(unit) && dto.nextDueDate ? dayOf(dto.nextDueDate) : null,
+    };
+  }
+  if (!dto.schedule) return {};
+  const next = fromDbDateOrNull(e.nextDueDate);
+  return { anchorDay: anchored(unit) && next ? (e.anchorDay ?? dayOf(next)) : null };
+}
+
+/** A new due date can't come after the end (the new one, if the schedule changes too, else the stored one). */
+function assertDueBeforeEnd(e: ExpenseRow, dto: UpdateInput) {
+  const endsOn = dto.schedule ? dto.schedule.endsOn : fromDbDateOrNull(e.endsOn);
+  if (dto.nextDueDate && endsOn && dto.nextDueDate > endsOn) {
+    throw new BadRequestException([{ path: 'nextDueDate', message: 'That’s after it ends' }]);
+  }
+}
 function fieldChanges(dto: UpdateInput): Prisma.ExpenseUncheckedUpdateInput {
   const data: Prisma.ExpenseUncheckedUpdateInput = {
     name: dto.name,
@@ -202,17 +222,8 @@ export class ExpensesService {
       data.endsOn = dto.schedule.endsOn ? toDbDate(dto.schedule.endsOn) : null;
       if (e.kind === 'recurring' && dto.nextDueDate === undefined) this.applyEnd(e, dto.schedule, data);
     }
-    const endsOn = dto.schedule ? dto.schedule.endsOn : fromDbDateOrNull(e.endsOn);
-    if (dto.nextDueDate && endsOn && dto.nextDueDate > endsOn) {
-      throw new BadRequestException([{ path: 'nextDueDate', message: 'That’s after it ends' }]);
-    }
-    if (dto.nextDueDate !== undefined) {
-      data.nextDueDate = dto.nextDueDate ? toDbDate(dto.nextDueDate) : null;
-      data.anchorDay = anchored(unit) && dto.nextDueDate ? dayOf(dto.nextDueDate) : null; // a new date re-anchors
-    } else if (dto.schedule) {
-      const next = fromDbDateOrNull(e.nextDueDate);
-      data.anchorDay = anchored(unit) && next ? (e.anchorDay ?? dayOf(next)) : null;
-    }
+    assertDueBeforeEnd(e, dto);
+    Object.assign(data, dueDateChanges(e, dto, unit));
   }
 
   /**

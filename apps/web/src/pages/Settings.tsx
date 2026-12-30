@@ -193,7 +193,7 @@ function DashboardDefault() {
   const { error, run } = useSubmit();
   const choose = (dashboardRange: DashboardRange) => {
     setSaved(false);
-    void run(async () => { // run() catches and shows errors itself
+    run(async () => {
       setUser(await api<User>('/me', { method: 'PATCH', body: { dashboardRange } }));
       setSaved(true);
     });
