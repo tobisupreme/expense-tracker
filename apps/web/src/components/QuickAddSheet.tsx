@@ -179,7 +179,7 @@ export function QuickAddSheet({ ref }: { ref: Ref<QuickAddHandle> }) {
   const message = (key: string) => fields[key] && <p className="mt-1.5 text-sm text-danger-text">{fields[key]}</p>;
 
   return (
-    <dialog
+    <dialog // NOSONAR(S6847,S1082): a tap on the dimmed page outside the panel; keyboards close it with Escape (onCancel)
       ref={dialog}
       aria-labelledby={titleId}
       className="sheet"

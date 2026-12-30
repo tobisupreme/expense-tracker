@@ -16,4 +16,7 @@ RUN pnpm --filter site build
 FROM caddy:2-alpine
 COPY --from=build /repo/apps/site/dist /srv
 COPY apps/site/Caddyfile /etc/caddy/Caddyfile
+# Not root: the image lets the caddy binary bind :80 without it (cap_net_bind_service); it only needs to write its own state.
+RUN chown -R nobody:nobody /data /config
+USER nobody
 EXPOSE 80

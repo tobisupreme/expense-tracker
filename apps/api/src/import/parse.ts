@@ -44,8 +44,8 @@ export function parseFrequency(raw: string): { unit: IntervalUnit; count: number
     biannual: 'biannual', semiannual: 'biannual', 'semi-annual': 'biannual',
     yearly: 'yearly', annual: 'yearly', annually: 'yearly',
   };
-  if (alias[s]) return { unit: PRESETS[alias[s]].unit, count: PRESETS[alias[s]].count };
-  const every = /^every\s+(\d+)?\s*(day|week|month|year)s?$/.exec(s);
+  if (Object.hasOwn(alias, s)) return { unit: PRESETS[alias[s]].unit, count: PRESETS[alias[s]].count };
+  const every = /^every\s+(?:(\d+)\s*)?(day|week|month|year)s?$/.exec(s);
   if (every) return { unit: every[2] as IntervalUnit, count: Number(every[1] ?? 1) };
   return undefined;
 }
@@ -66,63 +66,89 @@ export function parseImportCsv(csv: string): ParsedCsv {
 
   let skippedBlank = 0;
   const rows: ParsedCsv['rows'] = [];
-  parsed.data.forEach((r, i) => {
-    const cell = (k: string) => (r[k] ?? '').trim();
+  parsed.data.forEach((record, index) => {
+    const cell = (key: string) => (record[key] ?? '').trim();
     if (!cell('name')) {
       skippedBlank++; // the sample export has ~190 of these
       return;
     }
-    const errors: string[] = [];
-    const warnings: string[] = [];
-    const data: Partial<ImportRow> = {
+    rows.push({ line: index + 2, ...parseRow(cell) }); // +2: header line + 1-based
+  });
+  return { rows, skippedBlank };
+}
+
+/** What one row's checks collect: the fields that parsed, and what's wrong or assumed. */
+type RowResult = { data: Partial<ImportRow>; errors: string[]; warnings: string[] };
+type Cell = (key: string) => string;
+
+function parseRow(cell: Cell): RowResult {
+  const row: RowResult = {
+    data: {
       name: cell('name').slice(0, 120),
       categoryName: cell('category') || 'Other',
       provider: cell('provider') || null,
       paymentMethodName: cell('paymentMethod') || null,
       notes: cell('notes') || null,
       autoRenew: /^(yes|y|true)$/i.test(cell('autoRenew')),
-    };
+    },
+    errors: [],
+    warnings: [],
+  };
+  readMoney(cell, row);
+  readSchedule(cell, row);
+  readDueDate(cell, row);
+  readStatus(cell, row);
+  return row;
+}
 
-    let currency = cell('currency').toUpperCase();
-    if (!currency) {
-      currency = 'NGN';
-      warnings.push('No currency, assumed NGN');
-    }
-    if (isCurrency(currency)) data.currency = currency;
-    else errors.push(`Unknown currency "${currency}"`);
+function readMoney(cell: Cell, { data, errors, warnings }: RowResult) {
+  let currency = cell('currency').toUpperCase();
+  if (!currency) {
+    currency = 'NGN';
+    warnings.push('No currency, assumed NGN');
+  }
+  if (isCurrency(currency)) data.currency = currency;
+  else errors.push(`Unknown currency "${currency}"`);
 
-    if (data.currency) {
-      const amount = parseAmount(cell('amount'), data.currency);
-      if (amount && amount > 0) data.amountMinor = amount;
-      else errors.push(`Invalid amount "${cell('amount')}"`);
-    }
+  if (data.currency) {
+    const amount = parseAmount(cell('amount'), data.currency);
+    if (amount && amount > 0) data.amountMinor = amount;
+    else errors.push(`Invalid amount "${cell('amount')}"`);
+  }
+}
 
-    const schedule = parseFrequency(cell('frequency'));
-    if (schedule === undefined) errors.push(`Unknown frequency "${cell('frequency')}"`);
-    else {
-      data.kind = schedule ? 'recurring' : 'one_off';
-      data.schedule = schedule;
-    }
+function readSchedule(cell: Cell, { data, errors }: RowResult) {
+  const schedule = parseFrequency(cell('frequency'));
+  if (schedule === undefined) {
+    errors.push(`Unknown frequency "${cell('frequency')}"`);
+    return;
+  }
+  data.kind = schedule ? 'recurring' : 'one_off';
+  data.schedule = schedule;
+}
 
-    const rawDate = cell('nextDueDate');
-    if (!rawDate) {
-      data.nextDueDate = null;
-      warnings.push('Needs a date (no reminders until set)');
-    } else {
-      const d = parseCsvDate(rawDate);
-      if (d) data.nextDueDate = d;
-      else errors.push(`Invalid date "${rawDate}"`);
-    }
+function readDueDate(cell: Cell, { data, errors, warnings }: RowResult) {
+  const rawDate = cell('nextDueDate');
+  if (!rawDate) {
+    data.nextDueDate = null;
+    warnings.push('Needs a date (no reminders until set)');
+    return;
+  }
+  const date = parseCsvDate(rawDate);
+  if (date) data.nextDueDate = date;
+  else errors.push(`Invalid date "${rawDate}"`);
+}
 
-    const status = cell('status').toLowerCase();
-    if (!status) {
-      data.status = 'active';
-      warnings.push('No status, imported as active');
-    } else if (status === 'active' || status === 'paused' || status === 'cancelled' || status === 'canceled') {
-      data.status = status === 'canceled' ? 'cancelled' : status;
-    } else errors.push(`Unknown status "${cell('status')}"`);
+const STATUSES: Record<string, ImportRow['status']> = { active: 'active', paused: 'paused', cancelled: 'cancelled', canceled: 'cancelled' };
 
-    rows.push({ line: i + 2, data, errors, warnings }); // +2: header line + 1-based
-  });
-  return { rows, skippedBlank };
+function readStatus(cell: Cell, { data, errors, warnings }: RowResult) {
+  const status = cell('status').toLowerCase();
+  if (!status) {
+    data.status = 'active';
+    warnings.push('No status, imported as active');
+  } else if (Object.hasOwn(STATUSES, status)) {
+    data.status = STATUSES[status];
+  } else {
+    errors.push(`Unknown status "${cell('status')}"`);
+  }
 }

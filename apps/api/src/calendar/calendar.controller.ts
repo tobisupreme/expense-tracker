@@ -24,8 +24,8 @@ import { CalendarService } from './calendar.service';
 /** Rate-limit the public feed per token (calendar apps share IPs), not per IP. */
 @Injectable()
 class FeedThrottlerGuard extends ThrottlerGuard {
-  protected async getTracker(req: Request): Promise<string> {
-    return `feed:${req.params.token}`;
+  protected getTracker(req: Request): Promise<string> {
+    return Promise.resolve(`feed:${req.params.token}`);
   }
 }
 

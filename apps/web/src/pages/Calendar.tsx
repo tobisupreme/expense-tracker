@@ -37,7 +37,7 @@ const LABEL = { overdue: 'Overdue', due: 'Due', paid: 'Paid' } as const;
 const TONE = { overdue: 'overdue', due: 'info', paid: 'muted' } as const;
 
 /** Lucide circle-alert (not in Icon.tsx yet). */
-function AlertIcon({ size = 12 }: { size?: number }) {
+function AlertIcon({ size = 12 }: Readonly<{ size?: number }>) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
       <circle cx="12" cy="12" r="10" />
@@ -47,7 +47,7 @@ function AlertIcon({ size = 12 }: { size?: number }) {
   );
 }
 
-function StateIcon({ type, size = 12 }: { type: CalendarEvent['type']; size?: number }) {
+function StateIcon({ type, size = 12 }: Readonly<{ type: CalendarEvent['type']; size?: number }>) {
   if (type === 'overdue') return <AlertIcon size={size} />;
   if (type === 'paid') return <Icon name="check" size={size} />;
   return null;
@@ -73,7 +73,7 @@ export function CalendarPage() {
 
   const all = events.data ?? [];
   const currencies = [...new Set(all.map((e) => e.currency))];
-  const categories = [...new Set(all.map((e) => e.categoryName).filter((c): c is string => !!c))].sort();
+  const categories = [...new Set(all.map((e) => e.categoryName).filter((c): c is string => !!c))].sort((one, other) => one.localeCompare(other));
   const visible = all.filter(
     (e) => (showPaid || e.type !== 'paid') && (!category || e.categoryName === category) && (!currency || e.currency === currency),
   );
@@ -95,7 +95,7 @@ export function CalendarPage() {
   const unpaid = visible.filter((e) => e.type !== 'paid');
   const unpaidCurrencies = new Set(unpaid.map((e) => e.currency));
   const summary = [
-    overdue ? `${overdue} overdue in this view.` : unpaid.length ? 'Nothing overdue in this view.' : '',
+    overdueNote(overdue, unpaid.length),
     unpaidCurrencies.size === 1 ? `${money(unpaid.reduce((s, e) => s + e.amountMinor, 0), unpaid[0].currency)} is still to pay in this view.` : '',
   ].filter(Boolean).join(' ');
 
@@ -130,7 +130,7 @@ export function CalendarPage() {
                 checked={showPaid}
                 onChange={(e) => setShowPaid(e.target.checked)}
               />
-              Show paid
+              <span>Show paid</span>
             </label>
           </div>
         }
@@ -153,7 +153,7 @@ export function CalendarPage() {
             <h2 aria-live="polite" className="display order-first text-[22px] whitespace-nowrap sm:order-2 sm:text-[30px]">{title}</h2>
           </div>
           <div className="sm:order-3 sm:flex sm:flex-1 sm:justify-end">
-            <div role="group" aria-label="View" className="grid grid-cols-3 gap-1 rounded-full bg-canvas p-1 sm:inline-flex">
+            <fieldset aria-label="View" className="m-0 grid min-w-0 grid-cols-3 gap-1 rounded-full border-0 bg-canvas p-1 sm:inline-flex">
               {VIEWS.map(([v, label]) => (
                 <button
                   key={v}
@@ -165,7 +165,7 @@ export function CalendarPage() {
                   {label}
                 </button>
               ))}
-            </div>
+            </fieldset>
           </div>
         </div>
 
@@ -199,64 +199,12 @@ export function CalendarPage() {
             views={{ listMonth: { borderless: true, listItemEventBeforeClass: 'cal-hide' } }}
             viewClass={(info) => (info.view.type.startsWith('list') ? 'cal-listview' : '')}
             noEventsContent="Nothing due in this range."
-            listDayHeaderContent={(info) => info.level > 0 ? null : (
-              <span className={`flex items-center gap-2 text-sm font-semibold ${info.isToday ? 'text-ink' : 'text-muted'}`}>
-                {info.date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}
-                {info.isToday && <span className="rounded-full bg-sun px-2 py-0.5 text-xs font-semibold text-on-sun">Today</span>}
-              </span>
-            )}
-            eventContent={(info) => {
-              const e = info.event.extendedProps as CalendarEvent;
-              if (info.view.type.startsWith('list')) {
-                const dim = e.type === 'paid';
-                return (
-                  <span className="flex w-full items-center justify-between gap-3">
-                    <span className="min-w-0">
-                      <span className={`block truncate text-base font-semibold ${dim ? 'text-text' : 'text-ink'}`}>{e.name}</span>
-                      <span className="mt-1.5 flex items-center gap-2">
-                        <Pill tone={TONE[e.type]}>
-                          <span className="flex items-center gap-1"><StateIcon type={e.type} />{LABEL[e.type]}</span>
-                        </Pill>
-                        {e.categoryName && <span className="truncate text-[13px] text-muted">{e.categoryName}</span>}
-                      </span>
-                    </span>
-                    <span className={`shrink-0 text-[19px] font-bold tabular-nums ${dim ? 'text-muted' : 'text-ink'}`}>{money(e.amountMinor, e.currency)}</span>
-                  </span>
-                );
-              }
-              return (
-                <span className="block min-w-0 px-2 py-1.5 text-xs leading-tight" title={`${LABEL[e.type]}: ${e.name}`}>
-                  <span className="flex items-center gap-1 font-semibold">
-                    <StateIcon type={e.type} />
-                    <span className="truncate">{e.name}</span>
-                  </span>
-                  <span className="mt-0.5 hidden truncate tabular-nums sm:block">{money(e.amountMinor, e.currency)}</span>
-                </span>
-              );
-            }}
+            listDayHeaderContent={(info) => (info.level > 0 ? null : listDayHeader(info.date, info.isToday))}
+            eventContent={(info) => eventContent(info.event.extendedProps as CalendarEvent, info.view.type.startsWith('list'))}
             eventClick={(info) => setSelected(info.event.extendedProps as CalendarEvent)}
-            dayCellTopContent={(info) => {
-              const totals = dayTotals.get(info.date.toISOString().slice(0, 10));
-              const first = info.date.getUTCDate() === 1;
-              const label = first && info.isOther ? `${info.dayNumberText} ${info.date.toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' })}` : info.dayNumberText;
-              return (
-                <div className="flex w-full items-center justify-between gap-1">
-                  {info.isToday ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-sun px-2.5 py-0.5 text-on-sun">
-                      <span className="text-[15px] font-extrabold">{info.dayNumberText}</span>
-                      <span className="hidden text-xs font-semibold lg:inline">Today</span>
-                    </span>
-                  ) : (
-                    <span className={`text-[15px] ${info.isOther ? 'font-semibold text-muted' : 'font-bold text-ink'}`}>{label}</span>
-                  )}
-                  {totals && (
-                    <span className="hidden text-right text-[11px] leading-tight text-muted tabular-nums lg:block">
-                      {[...totals].map(([c, t]) => <span key={c} className="block">{money(t, c)}</span>)}
-                    </span>
-                  )}
-                </div>
-              );
-            }}
+            dayCellTopContent={(info) =>
+              dayCellTop(info, dayTotals.get(info.date.toISOString().slice(0, 10)))
+            }
           />
         </div>
 
@@ -276,7 +224,7 @@ export function CalendarPage() {
   );
 }
 
-function EventDialog({ event, onClose }: { event: CalendarEvent; onClose: () => void }) {
+function EventDialog({ event, onClose }: Readonly<{ event: CalendarEvent; onClose: () => void }>) {
   const ref = useRef<HTMLDialogElement>(null);
   const expense = useExpense(event.expenseId);
   useEffect(() => ref.current?.showModal(), []);
@@ -317,17 +265,86 @@ function EventDialog({ event, onClose }: { event: CalendarEvent; onClose: () => 
             </div>
           )}
         </dl>
-        {event.actionable && expense.data ? (
-          <div onClick={(e) => (e.target as HTMLElement).closest('button') && setTimeout(() => ref.current?.close(), 0)}>
-            <PayActions e={expense.data} compact />
-          </div>
-        ) : event.type !== 'paid' ? (
+        {event.actionable && expense.data && (
+          <PayActions e={expense.data} compact onAction={() => setTimeout(() => ref.current?.close(), 0)} />
+        )}
+        {!event.actionable && event.type !== 'paid' && (
           <p className="rounded-2xl bg-canvas px-4 py-3 text-sm text-text">This is a projected date. Pay the earlier occurrence first.</p>
-        ) : null}
+        )}
         <Link to={`/expenses/${event.expenseId}`} className="inline-block text-sm font-semibold text-blue-text hover:underline">
           {event.type === 'paid' ? 'View or edit payment history' : 'Open expense'}
         </Link>
       </div>
     </dialog>
+  );
+}
+
+function overdueNote(overdue: number, unpaid: number) {
+  if (overdue) return `${overdue} overdue in this view.`;
+  return unpaid ? 'Nothing overdue in this view.' : '';
+}
+
+/* FullCalendar's render hooks. Plain functions, outside the page, so React doesn't see a new component each render. */
+
+function listDayHeader(date: Date, isToday: boolean) {
+  return (
+    <span className={`flex items-center gap-2 text-sm font-semibold ${isToday ? 'text-ink' : 'text-muted'}`}>
+      {date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}
+      {isToday && <span className="rounded-full bg-sun px-2 py-0.5 text-xs font-semibold text-on-sun">Today</span>}
+    </span>
+  );
+}
+
+function eventContent(e: CalendarEvent, inList: boolean) {
+  if (inList) {
+    const dim = e.type === 'paid';
+    return (
+      <span className="flex w-full items-center justify-between gap-3">
+        <span className="min-w-0">
+          <span className={`block truncate text-base font-semibold ${dim ? 'text-text' : 'text-ink'}`}>{e.name}</span>
+          <span className="mt-1.5 flex items-center gap-2">
+            <Pill tone={TONE[e.type]}>
+              <span className="flex items-center gap-1"><StateIcon type={e.type} />{LABEL[e.type]}</span>
+            </Pill>
+            {e.categoryName && <span className="truncate text-[13px] text-muted">{e.categoryName}</span>}
+          </span>
+        </span>
+        <span className={`shrink-0 text-[19px] font-bold tabular-nums ${dim ? 'text-muted' : 'text-ink'}`}>{money(e.amountMinor, e.currency)}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="block min-w-0 px-2 py-1.5 text-xs leading-tight" title={`${LABEL[e.type]}: ${e.name}`}>
+      <span className="flex items-center gap-1 font-semibold">
+        <StateIcon type={e.type} />
+        <span className="truncate">{e.name}</span>
+      </span>
+      <span className="mt-0.5 hidden truncate tabular-nums sm:block">{money(e.amountMinor, e.currency)}</span>
+    </span>
+  );
+}
+
+type DayCell = { date: Date; isToday: boolean; isOther: boolean; dayNumberText: string };
+
+function dayCellTop(info: DayCell, totals: Map<string, number> | undefined) {
+  const first = info.date.getUTCDate() === 1;
+  const month = info.date.toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' });
+  const label = first && info.isOther ? `${info.dayNumberText} ${month}` : info.dayNumberText;
+  return (
+    <div className="flex w-full items-center justify-between gap-1">
+      {info.isToday ? (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-sun px-2.5 py-0.5 text-on-sun">
+          <span className="text-[15px] font-extrabold">{info.dayNumberText}</span>
+          <span className="hidden text-xs font-semibold lg:inline">Today</span>
+        </span>
+      ) : (
+        <span className={`text-[15px] ${info.isOther ? 'font-semibold text-muted' : 'font-bold text-ink'}`}>{label}</span>
+      )}
+      {totals && (
+        <span className="hidden text-right text-[11px] leading-tight text-muted tabular-nums lg:block">
+          {[...totals].map(([currency, total]) => <span key={currency} className="block">{money(total, currency)}</span>)}
+        </span>
+      )}
+    </div>
   );
 }

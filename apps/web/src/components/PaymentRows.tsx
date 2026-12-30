@@ -19,6 +19,7 @@ export function PaymentRows({ payments, showExpense = false, today }: { payments
   if (!payments.length) return <p className="border-t border-line py-4 text-[15px] text-muted">No payments recorded yet.</p>;
 
   const date = (iso: string) => (today ? dayDate(iso, today) : longDate(iso));
+  const dueNote = (forDueDate: string | null) => (forDueDate ? `For the bill due ${date(forDueDate)}` : 'No due date');
   const edit = (p: Payment) =>
     setDraft({ id: p.id, paidOn: p.paidOn, amount: toDecimalString(p.amountMinor, p.currency), note: p.note ?? '', error: null });
   const change = (patch: Partial<Draft>) => setDraft((d) => d && { ...d, ...patch });
@@ -139,9 +140,7 @@ export function PaymentRows({ payments, showExpense = false, today }: { payments
                 <>
                   <div className="mt-1 flex items-center justify-between gap-3">
                     <span className="min-w-0 truncate text-[13px] text-muted">
-                      {showExpense
-                        ? [date(p.paidOn), p.categoryName].filter(Boolean).join(', ')
-                        : p.forDueDate ? `For the bill due ${date(p.forDueDate)}` : 'No due date'}
+                      {showExpense ? [date(p.paidOn), p.categoryName].filter(Boolean).join(', ') : dueNote(p.forDueDate)}
                     </span>
                     <span className="-my-1.5 -mr-3 flex shrink-0">{actions(p)}</span>
                   </div>

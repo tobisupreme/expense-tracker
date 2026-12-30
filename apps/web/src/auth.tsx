@@ -20,7 +20,7 @@ const AuthContext = createContext<Auth | null>(null);
 /** The last signed-in user, kept in the saved query cache so an offline launch knows who it is. */
 const LAST_USER = ['last-user'];
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function AuthProvider({ children }: Readonly<{ children: ReactNode }>) {
   const queryClient = useQueryClient();
   const isRestoring = useIsRestoring();
   const [user, setUser] = useState<User | null>(null);

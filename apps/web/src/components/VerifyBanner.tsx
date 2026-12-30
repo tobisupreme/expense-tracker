@@ -15,7 +15,7 @@ export function VerifyBanner() {
   if (!user || user.emailVerified) return null;
 
   return (
-    <div role="status" className="rounded-2xl bg-canvas px-4 py-3.5 text-[15px] text-text sm:px-5">
+    <output className="block rounded-2xl bg-canvas px-4 py-3.5 text-[15px] text-text sm:px-5">
       <div className="flex items-start gap-3">
         <Icon name="mail" size={20} className="mt-0.5 text-muted" />
         <p className="min-w-0 flex-1">
@@ -50,6 +50,6 @@ export function VerifyBanner() {
           {error && <span role="alert" className="text-danger-text">{error.message}</span>}
         </div>
       )}
-    </div>
+    </output>
   );
 }

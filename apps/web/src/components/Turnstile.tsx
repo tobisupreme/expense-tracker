@@ -19,7 +19,7 @@ export const TURNSTILE_UNAVAILABLE = 'unavailable';
  * Tokens are single-use: remount with a new `key` after each submit to get a fresh one.
  * ponytail: no wrapper library; the explicit-render API is three calls.
  */
-export function Turnstile({ action, onToken }: { action: string; onToken: (token: string | null) => void }) {
+export function Turnstile({ action, onToken }: Readonly<{ action: string; onToken: (token: string | null) => void }>) {
   const ref = useRef<HTMLDivElement>(null);
   const cb = useRef(onToken);
   cb.current = onToken;

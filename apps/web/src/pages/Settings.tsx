@@ -18,7 +18,7 @@ const localIcons = {
   tag: '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
   'key-round': '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>',
 };
-function LocalIcon({ name }: { name: keyof typeof localIcons }) {
+function LocalIcon({ name }: Readonly<{ name: keyof typeof localIcons }>) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0" dangerouslySetInnerHTML={{ __html: localIcons[name] }} />
   );
@@ -104,7 +104,7 @@ function SectionIndex() {
                 onClick={() => setActive(s.id)}
                 aria-current={on ? 'location' : undefined}
                 className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] transition ${
-                  on ? 'bg-blue-soft font-semibold text-blue-text' : s.danger ? 'font-medium text-danger-text hover:bg-canvas' : 'font-medium text-text hover:bg-canvas hover:text-ink'
+                  navItemClass(on, s.danger)
                 }`}
               >
                 <span className={on || s.danger ? '' : 'text-muted'}>{s.icon}</span>
@@ -118,7 +118,7 @@ function SectionIndex() {
   );
 }
 
-function Section({ id, title, sub, danger, children }: { id: string; title: string; sub: ReactNode; danger?: boolean; children: ReactNode }) {
+function Section({ id, title, sub, danger, children }: Readonly<{ id: string; title: string; sub: ReactNode; danger?: boolean; children: ReactNode }>) {
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-24 space-y-6 border-t border-line pt-8 pb-11 first:border-t-0 first:pt-2 lg:first:pt-8">
       <div>
@@ -179,7 +179,7 @@ function Profile() {
       <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
         <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save changes'}</Button>
         {import.meta.env.DEV && <DevDigestButton />}
-        {saved && <span role="status" className={statusOk}>Saved</span>}
+        {saved && <output className={statusOk}>Saved</output>}
         {error && !Object.keys(fields).length && <span className={statusErr}>{error.message}</span>}
       </div>
     </form>
@@ -193,7 +193,7 @@ function DashboardDefault() {
   const { error, run } = useSubmit();
   const choose = (dashboardRange: DashboardRange) => {
     setSaved(false);
-    void run(async () => { // run() catches and shows errors itself
+    run(async () => {
       setUser(await api<User>('/me', { method: 'PATCH', body: { dashboardRange } }));
       setSaved(true);
     });
@@ -221,7 +221,7 @@ function DashboardDefault() {
 }
 
 /** A checkbox drawn as a switch (role="switch", so it's announced as on/off). The label around it names it. */
-function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+function Switch({ checked, onChange }: Readonly<{ checked: boolean; onChange: (v: boolean) => void }>) {
   return (
     <span className="relative inline-flex h-6 w-10 shrink-0">
       <input type="checkbox" role="switch" className="peer sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
@@ -233,8 +233,9 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean
 
 function Password() {
   const { user, setUser } = useAuth();
-  const [currentPassword, setCurrent] = useState('');
-  const [newPassword, setNew] = useState('');
+  const passwordAction = user!.hasPassword ? 'Update password' : 'Set password';
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [saved, setSaved] = useState(false);
   const { pending, error, run, fields } = useSubmit();
 
@@ -243,8 +244,8 @@ function Password() {
     setSaved(false);
     run(async () => {
       await api('/me/password', { body: { currentPassword: currentPassword || undefined, newPassword } });
-      setCurrent('');
-      setNew('');
+      setCurrentPassword('');
+      setNewPassword('');
       setSaved(true);
       if (!user!.hasPassword) setUser({ ...user!, hasPassword: true });
     });
@@ -255,12 +256,12 @@ function Password() {
       {/* lets password managers attach the new password to the right account */}
       <input type="email" autoComplete="username" value={user!.email} readOnly hidden />
       {user!.hasPassword && (
-        <Field label="Current password" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrent(e.target.value)} error={fields.currentPassword} />
+        <Field label="Current password" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} error={fields.currentPassword} />
       )}
-      <Field label="New password" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNew(e.target.value)} error={fields.newPassword} hint="At least 10 characters" />
+      <Field label="New password" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} error={fields.newPassword} hint="At least 10 characters" />
       <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
-        <Button type="submit" variant="dark" disabled={pending}>{pending ? 'Saving…' : user!.hasPassword ? 'Update password' : 'Set password'}</Button>
-        {saved && <span role="status" className={statusOk}>Password updated</span>}
+        <Button type="submit" variant="dark" disabled={pending}>{pending ? 'Saving…' : passwordAction}</Button>
+        {saved && <output className={statusOk}>Password updated</output>}
         {error && !Object.keys(fields).length && <span className={statusErr}>{error.message}</span>}
       </div>
     </form>
@@ -307,7 +308,12 @@ function DevDigestButton() {
       <Button type="button" variant="secondary" onClick={async () => setMsg((await api<{ note: string }>('/dev/digest', { method: 'POST' })).note)}>
         Send me today’s digest now
       </Button>
-      {msg && <span role="status" className="text-sm text-muted">{msg}</span>}
+      {msg && <output className="text-sm text-muted">{msg}</output>}
     </>
   );
+}
+
+function navItemClass(current: boolean, danger?: boolean) {
+  if (current) return 'bg-blue-soft font-semibold text-blue-text';
+  return danger ? 'font-medium text-danger-text hover:bg-canvas' : 'font-medium text-text hover:bg-canvas hover:text-ink';
 }

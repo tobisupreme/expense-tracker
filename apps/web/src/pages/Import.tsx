@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { describeSchedule, type ImportPreview, type ImportPreviewRow, type ImportRow } from 'shared';
+import { describeSchedule, type ImportPreview, type IntervalUnit, type ImportPreviewRow, type ImportRow } from 'shared';
 import { api, ApiError } from '../api';
 import { useToast } from '../components/Toast';
 import { Icon, type IconName } from '../components/Icon';
@@ -175,16 +175,16 @@ export function Import() {
                   return (
                     <tr key={r.line} className={`border-t border-line align-top ${bad ? 'bg-danger-soft/50' : ''}`}>
                       <td className="py-3.5 pr-3 pl-1">
-                        <input type="checkbox" aria-label={`Import ${d.name ?? `line ${r.line}`}`} className="mt-0.5 size-4" disabled={bad} checked={r.selected && !bad} onChange={(e) => update(r.line, { selected: e.target.checked })} />
+                        <input type="checkbox" aria-label={`Import ${d.name ?? 'line ' + r.line}`} className="mt-0.5 size-4" disabled={bad} checked={r.selected && !bad} onChange={(e) => update(r.line, { selected: e.target.checked })} />
                       </td>
                       <td className="px-3 py-3.5">
                         <div className="font-semibold text-ink">{d.name}</div>
-                        <div className="mt-0.5 text-[13px] text-muted">{meta ? `${meta}. ` : ''}Line {r.line}</div>
+                        <div className="mt-0.5 text-[13px] text-muted">{meta && <>{meta}. </>}Line {r.line}</div>
                       </td>
                       <td className="px-3 py-3.5 text-right font-semibold text-ink tabular-nums">{d.amountMinor && d.currency ? money(d.amountMinor, d.currency) : '—'}</td>
-                      <td className="px-3 py-3.5 text-text">{d.kind === 'one_off' ? 'One-off' : d.schedule ? describeSchedule(d.schedule.unit, d.schedule.count) : '—'}</td>
+                      <td className="px-3 py-3.5 text-text">{scheduleText(d)}</td>
                       <td className="px-3 py-2.5">
-                        {bad ? (d.nextDueDate ? longDate(d.nextDueDate) : '—') : (
+                        {bad ? dueText(d.nextDueDate) : (
                           <input type="date" aria-label={`Next due date for ${d.name}`} className="h-9 rounded-lg border border-line bg-raised px-2.5 text-sm text-ink" value={d.nextDueDate ?? ''}
                             onChange={(e) => update(r.line, { data: { ...d, nextDueDate: e.target.value || null }, warnings: r.warnings.filter((w) => !w.startsWith('Needs a date') || !e.target.value) })} />
                         )}
@@ -208,3 +208,11 @@ export function Import() {
     </>
   );
 }
+
+function scheduleText(row: { kind?: string | null; schedule?: { unit: IntervalUnit; count: number } | null }) {
+  if (row.kind === 'one_off') return 'One-off';
+  return row.schedule ? describeSchedule(row.schedule.unit, row.schedule.count) : '—';
+}
+
+const dueText = (date: string | null | undefined) => (date ? longDate(date) : '—');
+

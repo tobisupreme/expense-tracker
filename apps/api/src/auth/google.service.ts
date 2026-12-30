@@ -23,6 +23,15 @@ const redirectUri = `${env.API_URL}/v1/auth/google/callback`;
 
 type GoogleUser = { sub: string; email: string; email_verified: boolean; name?: string };
 
+/** The state and timezone set when sign-in started; empty if the cookie is missing or unreadable. */
+function savedState(req: Request): { state?: string; tz?: string } {
+  try {
+    return JSON.parse((req.cookies as Record<string, string>)[STATE_COOKIE] ?? '{}');
+  } catch {
+    return {}; // treated as missing
+  }
+}
+
 @Injectable()
 export class GoogleService {
   private readonly log = new Logger(GoogleService.name);
@@ -60,12 +69,7 @@ export class GoogleService {
       res.clearCookie(STATE_COOKIE, stateCookie);
       res.redirect(`${env.WEB_ORIGIN}/login?error=${encodeURIComponent(message)}`);
     };
-    let saved: { state?: string; tz?: string } = {};
-    try {
-      saved = JSON.parse((req.cookies as Record<string, string>)[STATE_COOKIE] ?? '{}');
-    } catch {
-      /* treated as missing */
-    }
+    const saved = savedState(req);
     const { code, state, error } = req.query as Record<string, string | undefined>;
     if (error) return fail('Google sign-in was cancelled', `google_error:${error}`);
     if (!code || !state || state !== saved.state) return fail('Sign-in expired, please try again', !saved.state ? 'state_cookie_missing' : 'state_mismatch');
@@ -81,44 +85,49 @@ export class GoogleService {
     const emailNormalized = normalizeEmail(profile.email);
     if (!emailNormalized) return fail('Google returned an unusable email address', 'unusable_email');
 
-    let user = await this.prisma.user.findUnique({ where: { googleSub: profile.sub } });
-    if (!user) {
-      const existing = await this.prisma.user.findUnique({ where: { emailNormalized } });
-      if (existing) {
-        // Link (D7). If the existing account was never verified, someone else may have registered
-        // this address with a password first ("pre-account takeover"): Google just proved who owns
-        // the inbox, so drop that password and end its sessions.
-        const verified = !!existing.emailVerifiedAt;
-        user = await this.prisma.user.update({
-          where: { id: existing.id },
-          data: {
-            googleSub: profile.sub,
-            emailVerifiedAt: existing.emailVerifiedAt ?? new Date(),
-            ...(verified ? {} : { passwordHash: null }),
-          },
-        });
-        if (!verified) await this.auth.revokeAll(user.id);
-      } else {
-        try {
-          await this.emailPolicy.assertAllowedForSignup(profile.email);
-        } catch {
-          return fail("Disposable email addresses aren't allowed", 'disposable_email');
-        }
-        user = await createUserWithDefaults(this.prisma, {
-          email: profile.email,
-          emailNormalized,
-          emailVerifiedAt: new Date(),
-          googleSub: profile.sub,
-          name: profile.name ?? profile.email.split('@')[0],
-          timezone: saved.tz ?? 'UTC',
-        });
-      }
-    }
+    const user =
+      (await this.prisma.user.findUnique({ where: { googleSub: profile.sub } })) ??
+      (await this.linkOrCreate(profile, emailNormalized, saved.tz));
+    if (!user) return fail("Disposable email addresses aren't allowed", 'disposable_email');
 
     res.clearCookie(STATE_COOKIE, stateCookie);
     this.pino.assign({ auth: { action: 'google_callback', outcome: 'success', userId: user.id } });
     await this.auth.startSession(user, res); // sets the refresh cookie; the SPA calls /auth/refresh next
     res.redirect(`${env.WEB_ORIGIN}/auth/callback`);
+  }
+
+  /** A first Google sign-in: link the account with this email, or create one. Null: the address isn't allowed. */
+  private async linkOrCreate(profile: GoogleUser, emailNormalized: string, timezone: string | undefined) {
+    const existing = await this.prisma.user.findUnique({ where: { emailNormalized } });
+    if (existing) {
+      // Link (D7). If the existing account was never verified, someone else may have registered
+      // this address with a password first ("pre-account takeover"): Google just proved who owns
+      // the inbox, so drop that password and end its sessions.
+      const verified = !!existing.emailVerifiedAt;
+      const user = await this.prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          googleSub: profile.sub,
+          emailVerifiedAt: existing.emailVerifiedAt ?? new Date(),
+          ...(verified ? {} : { passwordHash: null }),
+        },
+      });
+      if (!verified) await this.auth.revokeAll(user.id);
+      return user;
+    }
+    try {
+      await this.emailPolicy.assertAllowedForSignup(profile.email);
+    } catch {
+      return null;
+    }
+    return createUserWithDefaults(this.prisma, {
+      email: profile.email,
+      emailNormalized,
+      emailVerifiedAt: new Date(),
+      googleSub: profile.sub,
+      name: profile.name ?? profile.email.split('@')[0],
+      timezone: timezone ?? 'UTC',
+    });
   }
 
   private async fetchProfile(code: string): Promise<GoogleUser> {

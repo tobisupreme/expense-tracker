@@ -19,7 +19,7 @@ export const VIZ = {
 };
 
 /** Analytics KPI: hairline on top, label, big number, quiet line under it. */
-export function StatTile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+export function StatTile({ label, value, sub }: Readonly<{ label: string; value: ReactNode; sub?: ReactNode }>) {
   return (
     <div className="min-w-0 border-t border-line pt-4">
       <div className="text-sm font-semibold text-ink">{label}</div>
@@ -52,7 +52,7 @@ export function ChartCard({ title, subtitle, children, table, empty, legend, fig
   title: string;
   subtitle?: string;
   children: ReactNode;
-  table: { head: string[]; rows: (string | number)[][] };
+  table: { head: string[]; rows: TableRow[] };
   empty?: boolean;
   legend?: LegendItem[];
   figure?: ReactNode;
@@ -92,22 +92,28 @@ export function ChartCard({ title, subtitle, children, table, empty, legend, fig
   );
 }
 
-/** Plain data table: muted head, hairline-separated rows, numbers right-aligned. */
-export function DataTable({ head, rows }: { head: ReactNode[]; rows: ReactNode[][] }) {
+/** A table row: `key` identifies it (a month, a name, an id), `cells` line up with the head. */
+export type TableRow = { key: string; cells: ReactNode[] };
+
+/** Plain data table: muted head, hairline-separated rows, numbers right-aligned. Column names must be unique. */
+export function DataTable({ head, rows }: Readonly<{ head: string[]; rows: TableRow[] }>) {
+  const first = head[0];
   return (
     <table className="w-full text-left text-[15px]">
       <thead>
         <tr>
-          {head.map((h, i) => (
-            <th key={i} className={`pb-2.5 text-[13px] font-semibold text-muted ${i ? 'pl-3 text-right' : ''}`}>{h}</th>
+          {head.map((column) => (
+            <th key={column} className={`pb-2.5 text-[13px] font-semibold text-muted ${column === first ? '' : 'pl-3 text-right'}`}>{column}</th>
           ))}
         </tr>
       </thead>
       <tbody>
-        {rows.map((r, i) => (
-          <tr key={i} className="border-t border-line">
-            {r.map((c, j) => (
-              <td key={j} className={`py-3 ${j ? 'pl-3 text-right whitespace-nowrap text-text tabular-nums' : 'font-semibold text-ink'}`}>{c}</td>
+        {rows.map((row) => (
+          <tr key={row.key} className="border-t border-line">
+            {head.map((column, columnIndex) => (
+              <td key={column} className={`py-3 ${column === first ? 'font-semibold text-ink' : 'pl-3 text-right whitespace-nowrap text-text tabular-nums'}`}>
+                {row.cells[columnIndex]}
+              </td>
             ))}
           </tr>
         ))}
@@ -216,13 +222,13 @@ export function ColumnChart({ data, x, series, format, xFormat, height = 240, la
  * Horizontal bars, sorted by the caller (largest first). Plain HTML so labels and values stay real text:
  * label | bar | value on wide screens, label and value over the bar on phones.
  */
-export function BarList({ data, label, value, format, color = VIZ.series1 }: {
+export function BarList({ data, label, value, format, color = VIZ.series1 }: Readonly<{
   data: object[];
   label: string;
   value: string;
   format: (n: number) => string;
   color?: string;
-}) {
+}>) {
   const rows = data as Record<string, string | number>[];
   const max = Math.max(1, ...rows.map((r) => Number(r[value])));
   return (

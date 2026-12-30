@@ -97,7 +97,7 @@ function oftenOf(f: FormState): Often {
 
 const DETAIL_FIELDS = new Set(['provider', 'paymentMethodId', 'autoRenew', 'notes']);
 
-function ExpenseForm({ existing }: { existing?: Expense }) {
+function ExpenseForm({ existing }: Readonly<{ existing?: Expense }>) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const invalidate = useInvalidateMoney();
@@ -119,12 +119,8 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
   const lastPaidOn = history.data?.[0]?.paidOn ?? existing?.settledAt?.slice(0, 10);
   const paidOneOff = existing?.kind === 'one_off' && !!existing.settledAt;
 
-  const schedule =
-    f.preset === 'custom'
-      ? { unit: f.customUnit, count: Math.max(1, Number(f.customCount) || 1) }
-      : { unit: PRESETS[f.preset].unit, count: PRESETS[f.preset].count };
+  const schedule = scheduleFrom(f);
   const endsOn = endOf(f, schedule);
-  const preview = f.kind === 'recurring' && f.nextDueDate ? nextDates(f.nextDueDate, schedule).filter((date) => !endsOn || date <= endsOn) : [];
 
   const chooseKind = (kind: FormState['kind']) =>
     // A paid one-off's old due date is spent: turning it into a repeating bill asks for the next one.
@@ -132,48 +128,16 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
 
   const chooseOften = (o: Often) => {
     setOften(o);
-    setF((s) => ({
-      ...s,
-      ...(o === 'every2' ? { preset: 'custom', customCount: '2', customUnit: 'month' } : o === 'custom' ? { preset: 'custom' } : { preset: o }),
-    }));
+    setF((s) => ({ ...s, ...OFTEN_FIELDS[o] }));
   };
 
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
     const currency = f.currency.trim().toUpperCase();
     const amountMinor = isCurrency(currency) ? parseAmount(f.amount, currency) : null;
-    if (!amountMinor) {
-      return setError(new ApiError(400, 'Please fix the highlighted fields', isCurrency(currency) ? { amountMinor: 'Enter a valid amount' } : { currency: 'Unknown currency code' }));
-    }
-    if (f.kind === 'recurring' && f.ends !== 'never' && !endsOn) {
-      const endsError = f.ends === 'after' ? 'Pick when it’s next due first: payments count from then' : 'Pick the last date it’s due';
-      return setError(new ApiError(400, 'Please fix the highlighted fields', { endsOn: endsError }));
-    }
-    const common = {
-      name: f.name,
-      provider: f.provider || null,
-      amountMinor,
-      currency,
-      categoryId: f.categoryId || null,
-      paymentMethodId: f.paymentMethodId || null,
-      autoRenew: f.autoRenew,
-      status: f.status,
-      notes: f.notes || null,
-    };
-    const body = existing
-      ? {
-          ...common,
-          ...(f.kind !== existing.kind && { kind: f.kind }),
-          ...(f.kind === 'recurring' && { schedule: { ...schedule, endsOn } }),
-          ...(!(paidOneOff && f.kind === 'one_off') && { nextDueDate: f.nextDueDate || null }),
-        }
-      : f.kind === 'recurring'
-        ? { ...common, kind: 'recurring', schedule: { ...schedule, endsOn }, nextDueDate: f.nextDueDate || null }
-        : {
-            ...common,
-            kind: 'one_off',
-            ...(f.oneOffMode === 'paid' ? { paidOn: f.paidOn } : { nextDueDate: (f.oneOffMode === 'due' && f.nextDueDate) || null }),
-          };
+    const problems = formProblems(f, currency, amountMinor, endsOn);
+    if (problems || !amountMinor) return setError(new ApiError(400, 'Please fix the highlighted fields', problems ?? {}));
+    const body = requestBody(f, { amountMinor, currency, schedule: { ...schedule, endsOn }, existing, paidOneOff });
 
     setPending(true);
     setError(null);
@@ -203,115 +167,41 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
   const recurring = f.kind === 'recurring';
   const per = recurring ? perText(schedule) : 'once';
   const loggedPaidOn = !existing && !recurring && f.oneOffMode === 'paid' ? f.paidOn : '';
-  const sentence =
-    paidOneOff && !recurring
-      ? `Paid once, on ${dayDate(lastPaidOn!)}. It won’t send any reminders.`
-      : summarySentence({
-          kind: f.kind,
-          schedule,
-          due: !existing && !recurring && f.oneOffMode !== 'due' ? '' : f.nextDueDate,
-          endsOn: recurring ? endsOn : null,
-          paidOn: loggedPaidOn,
-          status: f.status,
-          today,
-          leadDays: user!.leadDays,
-        });
-  const amountText = amountMinor ? money(amountMinor, currency) : money(0, isCurrency(currency) ? currency : 'NGN');
-  const categoryName = categories.data?.find((c) => c.id === f.categoryId)?.name;
-  const facts = [
-    recurring && amountMinor ? ['A year', money(annualEquivalent(amountMinor, schedule.unit, schedule.count), currency)] : null,
-    loggedPaidOn ? ['Counts towards', monthName(loggedPaidOn)] : null,
-    categoryName ? ['Category', categoryName] : null,
-    recurring && endsOn && f.nextDueDate
-      ? ['Payments', `${occurrences(f.nextDueDate, { ...anchoredTo(f.nextDueDate, schedule), endsOn }, endsOn).length}, the last on ${shortDate(endsOn)}`]
-      : null,
-    preview.length ? ['After that', preview.map(shortDate).join(', ')] : null,
-  ].filter((x): x is string[] => !!x);
-  const newLabel = loggedPaidOn ? 'Log expense' : 'Add expense';
-  const idleLabel = existing ? 'Save changes' : newLabel;
-  const submitLabel = pending ? 'Saving…' : idleLabel;
+  const { sentence, facts } = summaryOf(f, {
+    existing,
+    schedule,
+    endsOn,
+    paidOneOff,
+    lastPaidOn,
+    loggedPaidOn,
+    amountMinor,
+    currency,
+    categoryName: categories.data?.find((c) => c.id === f.categoryId)?.name,
+    today,
+    leadDays: user!.leadDays,
+  });
+  const shownCurrency = isCurrency(currency) ? currency : 'NGN';
+  const amountText = money(amountMinor ?? 0, amountMinor ? currency : shownCurrency);
+  const text = pageText(existing, !!loggedPaidOn);
+  const submitLabel = pending ? 'Saving…' : text.submit;
   const onBlueButton = 'inline-flex w-full items-center justify-center rounded-full bg-on-blue-panel font-bold text-ink transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60';
-  const backTo = existing ? `/expenses/${existing.id}` : '/expenses';
 
-  const dueQuestion = (legend: string, small = false) => (
-    <DateQuestion
-      small={small}
-      legend={legend}
-      label="Due date"
-      value={f.nextDueDate}
-      onChange={(v) => set('nextDueDate', v)}
-      error={fields.nextDueDate}
-      presets={[
-        { key: 'today', label: 'Today', date: today },
-        { key: 'tomorrow', label: 'Tomorrow', date: addDays(today, 1) },
-        { key: 'first', label: '1st of next month', date: firstOfNextMonth(today) },
-        ...(recurring || existing ? [{ key: 'none', label: 'Not sure yet', date: '' }] : []),
-      ]}
-      hint={recurring && schedule.unit === 'month' && f.nextDueDate ? 'Monthly bills repeat on the same day each month. On short months we use the last day.' : undefined}
-    />
-  );
-
-  /** "When is it due?", or for a new one-off "Has it been paid?", or a paid one-off's date. */
-  const whenSection = () => {
-    if (recurring) return dueQuestion('When is it next due?');
-    if (paidOneOff) {
-      return (
-        <div>
-          <p className="text-base font-semibold text-ink sm:text-[17px]">Paid on</p>
-          <p className="mt-2 text-[17px] text-ink">{lastPaidOn && dayDate(lastPaidOn)}</p>
-          <p className="mt-1 text-sm text-muted">Undo the payment in its history to change this.</p>
-        </div>
-      );
-    }
-    if (existing) return dueQuestion('When is it due?');
-    return (
-      <div>
-        <ChipGroup
-          legend="Has it been paid?"
-          value={f.oneOffMode}
-          onChange={(v) => set('oneOffMode', v)}
-          options={[
-            { value: 'due', label: 'Not yet, it’s due on a date' },
-            { value: 'paid', label: 'Already paid' },
-            { value: 'none', label: 'Not sure when yet' },
-          ]}
-        />
-        <div className="mt-4">
-          {f.oneOffMode === 'due' && dueQuestion('Due on', true)}
-          {f.oneOffMode === 'paid' && (
-            <DateQuestion
-              small
-              legend="Paid on"
-              label="Paid on"
-              value={f.paidOn}
-              onChange={(v) => set('paidOn', v)}
-              error={fields.paidOn}
-              presets={[
-                { key: 'today', label: 'Today', date: today },
-                { key: 'yesterday', label: 'Yesterday', date: addDays(today, -1) },
-              ]}
-            />
-          )}
-        </div>
-      </div>
-    );
-  };
 
   return (
     <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-10 [&_fieldset]:min-w-0 [&_fieldset>div]:relative lg:grid-cols-[minmax(0,780px)_minmax(20rem,492px)] lg:justify-between lg:gap-12">
       <div className="flex min-w-0 flex-col gap-9">
         <header>
           <div className="flex items-center justify-between">
-            <Link to={backTo} className="inline-flex items-center gap-1 text-[15px] font-medium text-ink lg:text-sm lg:text-muted lg:hover:text-ink">
+            <Link to={text.backTo} className="inline-flex items-center gap-1 text-[15px] font-medium text-ink lg:text-sm lg:text-muted lg:hover:text-ink">
               <Icon name="chevron-left" size={16} />
-              {existing ? existing.name : 'Expenses'}
+              {text.back}
             </Link>
             <button type="button" onClick={() => navigate(-1)} aria-label="Cancel" className="-m-2 p-2 text-ink lg:hidden">
               <Icon name="x" size={22} />
             </button>
           </div>
-          <h1 className="display mt-5 text-[34px] tracking-[-0.03em] sm:text-[40px] lg:mt-4 lg:text-[48px]">{existing ? `Edit ${existing.name}` : 'Add an expense'}</h1>
-          <p className="mt-2 text-[15px] text-text sm:text-[17px]">{existing ? 'Change what you need. Everything else stays as it is.' : 'Four quick answers. Everything else is optional.'}</p>
+          <h1 className="display mt-5 text-[34px] tracking-[-0.03em] sm:text-[40px] lg:mt-4 lg:text-[48px]">{text.title}</h1>
+          <p className="mt-2 text-[15px] text-text sm:text-[17px]">{text.sub}</p>
         </header>
 
         {error && <Alert>{error.message}</Alert>}
@@ -352,80 +242,15 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
             ]}
           />
           {existing && f.kind !== existing.kind && (
-            <output className="mt-3 block rounded-2xl bg-blue-soft px-4 py-3 text-[15px] text-blue-text">
-              {existing.kind === 'recurring'
-                ? `Was ${describeSchedule(existing.schedule!.unit, existing.schedule!.count).toLowerCase()}. Saving as one-off drops the schedule.`
-                : 'Saving as repeating turns it back into a bill with a schedule.'}
-              {history.data?.length ? ` Your ${plural(history.data.length, 'past payment')} stay in its history.` : ''}
-              {paidOneOff && f.kind === 'recurring' ? ' It will be unpaid again: pick when it’s next due.' : ''}
-            </output>
+            <KindSwitchNote existing={existing} kind={f.kind} pastPayments={history.data?.length ?? 0} paidOneOff={paidOneOff} />
           )}
         </div>
 
-        {recurring && (
-          <div>
-            <ChipGroup
-              legend="How often?"
-              value={often}
-              onChange={chooseOften}
-              options={[
-                { value: 'weekly', label: 'Weekly' },
-                { value: 'monthly', label: 'Monthly' },
-                { value: 'every2', label: 'Every 2 months' },
-                { value: 'yearly', label: 'Yearly' },
-                { value: 'custom', label: 'Custom', icon: <Icon name="sliders-horizontal" size={16} /> },
-              ]}
-              error={f.ends === 'never' ? fields.schedule : undefined}
-            />
-            {often === 'custom' && (
-              <div className="mt-4 flex max-w-sm items-end gap-2">
-                <Field label="Every" type="number" min={1} max={1000} value={f.customCount} onChange={(e) => set('customCount', e.target.value)} />
-                <SelectField label="Unit" value={f.customUnit} onChange={(e) => set('customUnit', e.target.value as IntervalUnit)}>
-                  <option value="day">days</option>
-                  <option value="week">weeks</option>
-                  <option value="month">months</option>
-                  <option value="year">years</option>
-                </SelectField>
-              </div>
-            )}
-          </div>
-        )}
+        {recurring && <HowOften f={f} set={set} fields={fields} often={often} onOften={chooseOften} />}
 
-        {whenSection()}
+        <WhenSection f={f} set={set} fields={fields} today={today} existing={existing} paidOneOff={paidOneOff} lastPaidOn={lastPaidOn} scheduleUnit={schedule.unit} />
 
-        {recurring && (
-          <div>
-            <ChipGroup
-              legend="Does it end?"
-              value={f.ends}
-              onChange={(v) => set('ends', v)}
-              options={[
-                { value: 'never', label: 'No, it keeps going' },
-                { value: 'after', label: 'After a number of payments' },
-                { value: 'on', label: 'On a date' },
-              ]}
-              error={f.ends === 'never' ? undefined : (fields.endsOn ?? fields.schedule)}
-            />
-            {f.ends === 'after' && (
-              <div className="mt-4 max-w-xs">
-                <Field
-                  label={existing ? 'Payments left, counting the next one' : 'Payments'}
-                  type="number"
-                  min={1}
-                  max={1000}
-                  value={f.endAfter}
-                  onChange={(e) => set('endAfter', e.target.value)}
-                  hint={endsOn ? `The last one is due ${dayDate(endsOn)}.` : 'Counted from when it’s next due.'}
-                />
-              </div>
-            )}
-            {f.ends === 'on' && (
-              <div className="mt-4 max-w-xs">
-                <Field label="Last due date" type="date" min={f.nextDueDate || undefined} value={f.endsOn} onChange={(e) => set('endsOn', e.target.value)} />
-              </div>
-            )}
-          </div>
-        )}
+        {recurring && <EndQuestion f={f} set={set} fields={fields} editing={!!existing} endsOn={endsOn} />}
 
         <TaxonomyChips kind="categories" legend="Category" value={f.categoryId} onChange={(v) => set('categoryId', v)} error={fields.categoryId} />
 
@@ -528,7 +353,7 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
 }
 
 /** A question with a visible label for one input and its error under it. */
-function Question({ label, htmlFor, error, children }: { label: string; htmlFor: string; error?: string; children: ReactNode }) {
+function Question({ label, htmlFor, error, children }: Readonly<{ label: string; htmlFor: string; error?: string; children: ReactNode }>) {
   return (
     <div>
       <label htmlFor={htmlFor} className="mb-2.5 block text-base font-semibold text-ink sm:text-[17px]">{label}</label>
@@ -548,7 +373,7 @@ function DateQuestion({
   error,
   hint,
   small = false,
-}: {
+}: Readonly<{
   legend: string;
   label: string;
   value: string;
@@ -557,7 +382,7 @@ function DateQuestion({
   error?: string;
   hint?: string;
   small?: boolean;
-}) {
+}>) {
   const matched = presets.find((p) => p.date === value);
   const [picking, setPicking] = useState(!matched);
   const chip = picking || !matched ? 'pick' : matched.key;
@@ -587,6 +412,297 @@ function DateQuestion({
   );
 }
 
+/** The schedule the "How often?" answer describes. */
+function scheduleFrom(f: FormState): { unit: IntervalUnit; count: number } {
+  if (f.preset === 'custom') return { unit: f.customUnit, count: Math.max(1, Number(f.customCount) || 1) };
+  return { unit: PRESETS[f.preset].unit, count: PRESETS[f.preset].count };
+}
+
+type SummaryParts = {
+  existing?: Expense;
+  schedule: { unit: IntervalUnit; count: number };
+  endsOn: string | null;
+  paidOneOff: boolean;
+  lastPaidOn?: string;
+  loggedPaidOn: string;
+  amountMinor: number | null;
+  currency: string;
+  categoryName?: string;
+  today: string;
+  leadDays: number;
+};
+
+/** What the form, and the page around it, say for a new expense or an edit. */
+function pageText(existing: Expense | undefined, loggingPaid: boolean) {
+  if (existing) {
+    return {
+      back: existing.name,
+      backTo: `/expenses/${existing.id}`,
+      title: `Edit ${existing.name}`,
+      sub: 'Change what you need. Everything else stays as it is.',
+      submit: 'Save changes',
+    };
+  }
+  return {
+    back: 'Expenses',
+    backTo: '/expenses',
+    title: 'Add an expense',
+    sub: 'Four quick answers. Everything else is optional.',
+    submit: loggingPaid ? 'Log expense' : 'Add expense',
+  };
+}
+
+/** The summary's sentence: how often it repeats and when, or when it was paid. */
+function sentenceFor(f: FormState, { existing, schedule, endsOn, paidOneOff, lastPaidOn, loggedPaidOn, today, leadDays }: SummaryParts) {
+  const recurring = f.kind === 'recurring';
+  if (paidOneOff && !recurring) return `Paid once, on ${dayDate(lastPaidOn!)}. It won’t send any reminders.`;
+  return summarySentence({
+    kind: f.kind,
+    schedule,
+    due: !existing && !recurring && f.oneOffMode !== 'due' ? '' : f.nextDueDate,
+    endsOn: recurring ? endsOn : null,
+    paidOn: loggedPaidOn,
+    status: f.status,
+    today,
+    leadDays,
+  });
+}
+
+/** The live summary beside the form: one sentence, and a few facts (yearly cost, payments left, next dates). */
+function summaryOf(f: FormState, parts: SummaryParts) {
+  const { schedule, endsOn, loggedPaidOn, amountMinor, currency, categoryName } = parts;
+  const recurring = f.kind === 'recurring';
+  const sentence = sentenceFor(f, parts);
+  const preview = recurring && f.nextDueDate ? nextDates(f.nextDueDate, schedule).filter((date) => !endsOn || date <= endsOn) : [];
+  const facts = [
+    recurring && amountMinor ? ['A year', money(annualEquivalent(amountMinor, schedule.unit, schedule.count), currency)] : null,
+    loggedPaidOn ? ['Counts towards', monthName(loggedPaidOn)] : null,
+    categoryName ? ['Category', categoryName] : null,
+    recurring && endsOn && f.nextDueDate ? ['Payments', paymentsLeft(f.nextDueDate, schedule, endsOn)] : null,
+    preview.length ? ['After that', preview.map(shortDate).join(', ')] : null,
+  ].filter((fact): fact is string[] => !!fact);
+  return { sentence, facts };
+}
+
+const paymentsLeft = (next: string, schedule: { unit: IntervalUnit; count: number }, endsOn: string) =>
+  `${occurrences(next, { ...anchoredTo(next, schedule), endsOn }, endsOn).length}, the last on ${shortDate(endsOn)}`;
+
+type SetField = <K extends keyof FormState>(key: K, value: FormState[K]) => void;
+type FormPart = { f: FormState; set: SetField; fields: Record<string, string> };
+
+/** "When is it due?", or for a new one-off "Has it been paid?", or a paid one-off's date. */
+function WhenSection({
+  f,
+  set,
+  fields,
+  today,
+  existing,
+  paidOneOff,
+  lastPaidOn,
+  scheduleUnit,
+}: Readonly<FormPart & { today: string; existing?: Expense; paidOneOff: boolean; lastPaidOn?: string; scheduleUnit: IntervalUnit }>) {
+  const recurring = f.kind === 'recurring';
+  const dueQuestion = (legend: string, small = false) => (
+    <DateQuestion
+      small={small}
+      legend={legend}
+      label="Due date"
+      value={f.nextDueDate}
+      onChange={(v) => set('nextDueDate', v)}
+      error={fields.nextDueDate}
+      presets={[
+        { key: 'today', label: 'Today', date: today },
+        { key: 'tomorrow', label: 'Tomorrow', date: addDays(today, 1) },
+        { key: 'first', label: '1st of next month', date: firstOfNextMonth(today) },
+        ...(recurring || existing ? [{ key: 'none', label: 'Not sure yet', date: '' }] : []),
+      ]}
+      hint={recurring && scheduleUnit === 'month' && f.nextDueDate ? 'Monthly bills repeat on the same day each month. On short months we use the last day.' : undefined}
+    />
+  );
+
+  if (recurring) return dueQuestion('When is it next due?');
+  if (paidOneOff) {
+    return (
+      <div>
+        <p className="text-base font-semibold text-ink sm:text-[17px]">Paid on</p>
+        <p className="mt-2 text-[17px] text-ink">{lastPaidOn && dayDate(lastPaidOn)}</p>
+        <p className="mt-1 text-sm text-muted">Undo the payment in its history to change this.</p>
+      </div>
+    );
+  }
+  if (existing) return dueQuestion('When is it due?');
+  return (
+    <div>
+      <ChipGroup
+        legend="Has it been paid?"
+        value={f.oneOffMode}
+        onChange={(v) => set('oneOffMode', v)}
+        options={[
+          { value: 'due', label: 'Not yet, it’s due on a date' },
+          { value: 'paid', label: 'Already paid' },
+          { value: 'none', label: 'Not sure when yet' },
+        ]}
+      />
+      <div className="mt-4">
+        {f.oneOffMode === 'due' && dueQuestion('Due on', true)}
+        {f.oneOffMode === 'paid' && (
+          <DateQuestion
+            small
+            legend="Paid on"
+            label="Paid on"
+            value={f.paidOn}
+            onChange={(v) => set('paidOn', v)}
+            error={fields.paidOn}
+            presets={[
+              { key: 'today', label: 'Today', date: today },
+              { key: 'yesterday', label: 'Yesterday', date: addDays(today, -1) },
+            ]}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Shown when an edit switches between repeating and one-off: what happens to the schedule and history. */
+function KindSwitchNote({
+  existing,
+  kind,
+  pastPayments,
+  paidOneOff,
+}: Readonly<{ existing: Expense; kind: FormState['kind']; pastPayments: number; paidOneOff: boolean }>) {
+  return (
+    <output className="mt-3 block rounded-2xl bg-blue-soft px-4 py-3 text-[15px] text-blue-text">
+      {existing.kind === 'recurring'
+        ? `Was ${describeSchedule(existing.schedule!.unit, existing.schedule!.count).toLowerCase()}. Saving as one-off drops the schedule.`
+        : 'Saving as repeating turns it back into a bill with a schedule.'}
+      {pastPayments ? ` Your ${plural(pastPayments, 'past payment')} stay in its history.` : ''}
+      {paidOneOff && kind === 'recurring' ? ' It will be unpaid again: pick when it’s next due.' : ''}
+    </output>
+  );
+}
+
+function HowOften({ f, set, fields, often, onOften }: Readonly<FormPart & { often: Often; onOften: (often: Often) => void }>) {
+  return (
+    <div>
+      <ChipGroup
+        legend="How often?"
+        value={often}
+        onChange={onOften}
+        options={[
+          { value: 'weekly', label: 'Weekly' },
+          { value: 'monthly', label: 'Monthly' },
+          { value: 'every2', label: 'Every 2 months' },
+          { value: 'yearly', label: 'Yearly' },
+          { value: 'custom', label: 'Custom', icon: <Icon name="sliders-horizontal" size={16} /> },
+        ]}
+        error={f.ends === 'never' ? fields.schedule : undefined}
+      />
+      {often === 'custom' && (
+        <div className="mt-4 flex max-w-sm items-end gap-2">
+          <Field label="Every" type="number" min={1} max={1000} value={f.customCount} onChange={(e) => set('customCount', e.target.value)} />
+          <SelectField label="Unit" value={f.customUnit} onChange={(e) => set('customUnit', e.target.value as IntervalUnit)}>
+            <option value="day">days</option>
+            <option value="week">weeks</option>
+            <option value="month">months</option>
+            <option value="year">years</option>
+          </SelectField>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Does it end?": never, after a number of payments, or on a last due date. */
+function EndQuestion({ f, set, fields, editing, endsOn }: Readonly<FormPart & { editing: boolean; endsOn: string | null }>) {
+  return (
+    <div>
+      <ChipGroup
+        legend="Does it end?"
+        value={f.ends}
+        onChange={(v) => set('ends', v)}
+        options={[
+          { value: 'never', label: 'No, it keeps going' },
+          { value: 'after', label: 'After a number of payments' },
+          { value: 'on', label: 'On a date' },
+        ]}
+        error={f.ends === 'never' ? undefined : (fields.endsOn ?? fields.schedule)}
+      />
+      {f.ends === 'after' && (
+        <div className="mt-4 max-w-xs">
+          <Field
+            label={editing ? 'Payments left, counting the next one' : 'Payments'}
+            type="number"
+            min={1}
+            max={1000}
+            value={f.endAfter}
+            onChange={(e) => set('endAfter', e.target.value)}
+            hint={endsOn ? `The last one is due ${dayDate(endsOn)}.` : 'Counted from when it’s next due.'}
+          />
+        </div>
+      )}
+      {f.ends === 'on' && (
+        <div className="mt-4 max-w-xs">
+          <Field label="Last due date" type="date" min={f.nextDueDate || undefined} value={f.endsOn} onChange={(e) => set('endsOn', e.target.value)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The form fields each "How often?" chip sets. */
+const OFTEN_FIELDS: Record<Often, Partial<FormState>> = {
+  weekly: { preset: 'weekly' },
+  monthly: { preset: 'monthly' },
+  yearly: { preset: 'yearly' },
+  every2: { preset: 'custom', customCount: '2', customUnit: 'month' },
+  custom: { preset: 'custom' },
+};
+
+/** Field errors the API would give for what's on the form, checked before sending; null when it's fine. */
+function formProblems(f: FormState, currency: string, amountMinor: number | null, endsOn: string | null): Record<string, string> | null {
+  if (!amountMinor) return isCurrency(currency) ? { amountMinor: 'Enter a valid amount' } : { currency: 'Unknown currency code' };
+  if (f.kind === 'recurring' && f.ends !== 'never' && !endsOn) {
+    return { endsOn: f.ends === 'after' ? 'Pick when it’s next due first: payments count from then' : 'Pick the last date it’s due' };
+  }
+  return null;
+}
+
+type BodyParts = {
+  amountMinor: number;
+  currency: string;
+  schedule: { unit: IntervalUnit; count: number; endsOn: string | null };
+  existing?: Expense;
+  /** A one-off that's already been paid: its due date is spent, so an edit doesn't send one. */
+  paidOneOff: boolean;
+};
+
+/** What the form sends: a PATCH of the changed shape for an edit, or a full create. */
+function requestBody(f: FormState, { amountMinor, currency, schedule, existing, paidOneOff }: BodyParts) {
+  const common = {
+    name: f.name,
+    provider: f.provider || null,
+    amountMinor,
+    currency,
+    categoryId: f.categoryId || null,
+    paymentMethodId: f.paymentMethodId || null,
+    autoRenew: f.autoRenew,
+    status: f.status,
+    notes: f.notes || null,
+  };
+  if (existing) {
+    return {
+      ...common,
+      ...(f.kind !== existing.kind && { kind: f.kind }),
+      ...(f.kind === 'recurring' && { schedule }),
+      ...(!(paidOneOff && f.kind === 'one_off') && { nextDueDate: f.nextDueDate || null }),
+    };
+  }
+  if (f.kind === 'recurring') return { ...common, kind: 'recurring', schedule, nextDueDate: f.nextDueDate || null };
+  const when = f.oneOffMode === 'paid' ? { paidOn: f.paidOn } : { nextDueDate: (f.oneOffMode === 'due' && f.nextDueDate) || null };
+  return { ...common, kind: 'one_off', ...when };
+}
+
 /** Month and year steps keep to the first date's day (31 Jan → 28 Feb → 31 Mar), as the API anchors them. */
 const anchoredTo = (start: string, s: { unit: IntervalUnit; count: number }) => ({ ...s, anchorDay: Number(start.slice(8, 10)) });
 
@@ -600,10 +716,13 @@ function endOf(f: FormState, s: { unit: IntervalUnit; count: number }): string |
 
 function nextDates(start: string, s: { unit: IntervalUnit; count: number }) {
   const anchor = { ...s, anchorDay: Number(start.slice(8, 10)) };
-  const out: string[] = [];
-  let d = start;
-  for (let i = 0; i < 3; i++) out.push((d = advance(d, anchor)));
-  return out;
+  const dates: string[] = [];
+  let date = start;
+  for (let step = 0; step < 3; step++) {
+    date = advance(date, anchor);
+    dates.push(date);
+  }
+  return dates;
 }
 
 const utc = (iso: string) => {
@@ -617,7 +736,7 @@ const firstOfNextMonth = (iso: string) => {
 
 /** Single-choice chips over a taxonomy, with "None" and "New …" that creates an item inline.
  * ponytail: window.prompt for the name; swap for an inline input if it feels too bare. */
-function TaxonomyChips({ kind, legend, value, onChange, error, small = false }: { kind: Taxonomy; legend: string; value: string; onChange: (v: string) => void; error?: string; small?: boolean }) {
+function TaxonomyChips({ kind, legend, value, onChange, error, small = false }: Readonly<{ kind: Taxonomy; legend: string; value: string; onChange: (v: string) => void; error?: string; small?: boolean }>) {
   const items = useTaxonomy(kind);
   const { user } = useAuth();
   // Queued on the device (outbox.ts) and picked at once, offline or not.

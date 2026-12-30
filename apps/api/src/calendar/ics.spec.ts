@@ -20,6 +20,8 @@ describe('ics', () => {
       new Date('2026-11-03T10:00:00Z'),
     );
     expect(text).toContain('DTEND;VALUE=DATE:20261202');
+    expect(text).toContain(String.raw`SUMMARY:⚠ Overdue: Rent\, flat\; ₦120\,000`);
+    expect(text).toContain(String.raw`DESCRIPTION:line1\nline2 \\ end`);
     expect(text.endsWith('\r\n')).toBe(true);
     const [ev] = Object.values(ical.sync.parseICS(text)).filter((c) => c.type === 'VEVENT') as ical.VEvent[];
     expect(ev.uid).toBe('due:1:2026-12-01@api.test');

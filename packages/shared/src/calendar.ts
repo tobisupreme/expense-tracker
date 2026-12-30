@@ -15,6 +15,14 @@ export const CalendarEvent = z.object({
 });
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
 
+/** The dates an active, unpaid expense falls due in [from, to]. */
+function dueDatesIn(expense: Expense, from: string, to: string): string[] {
+  const next = expense.nextDueDate;
+  if (expense.status !== 'active' || expense.settledAt || !next) return [];
+  if (expense.schedule) return occurrences(next, expense.schedule, to, from);
+  return next >= from && next <= to ? [next] : [];
+}
+
 /** docs/spec/calendar.md#event-projection. Window is inclusive [from, to]. */
 export function projectEvents(
   expenses: Expense[],
@@ -25,9 +33,7 @@ export function projectEvents(
 ): CalendarEvent[] {
   const out: CalendarEvent[] = [];
   for (const e of expenses) {
-    if (e.status !== 'active' || e.settledAt || !e.nextDueDate) continue;
-    const dates = e.schedule ? occurrences(e.nextDueDate, e.schedule, to, from) : e.nextDueDate >= from && e.nextDueDate <= to ? [e.nextDueDate] : [];
-    for (const date of dates) {
+    for (const date of dueDatesIn(e, from, to)) {
       out.push({
         id: `due:${e.id}:${date}`,
         type: date < today ? 'overdue' : 'due',

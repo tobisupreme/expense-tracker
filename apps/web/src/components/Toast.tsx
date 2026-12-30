@@ -4,7 +4,7 @@ type Toast = { message: string; action?: { label: string; run: () => void } };
 const ToastContext = createContext<(t: Toast) => void>(() => {});
 
 /** One toast at a time, 5 seconds (the Mark paid "Undo" window). */
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({ children }: Readonly<{ children: ReactNode }>) {
   const [toast, setToast] = useState<Toast | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 

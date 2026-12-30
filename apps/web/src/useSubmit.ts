@@ -7,11 +7,11 @@ export function useSubmit() {
   const [error, setError] = useState<ApiError | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  async function run(fn: () => Promise<void>) {
+  async function attemptSubmit(submit: () => Promise<void>) {
     setPending(true);
     setError(null);
     try {
-      await fn();
+      await submit();
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError(0, 'Network error. Check your connection.'));
     } finally {
@@ -19,5 +19,7 @@ export function useSubmit() {
       setAttempt((a) => a + 1);
     }
   }
+  /** Fire and forget: every failure lands in `error`, so there's nothing for callers to await or catch. */
+  const run = (submit: () => Promise<void>) => void attemptSubmit(submit);
   return { pending, error, attempt, run, fields: error?.fields ?? {} };
 }
