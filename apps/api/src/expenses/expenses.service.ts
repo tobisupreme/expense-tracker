@@ -16,18 +16,58 @@ type PayInput = z.output<typeof import('shared').PayRequest>;
 const anchored = (unit: string) => unit === 'month' || unit === 'year';
 const dayOf = (date: string) => Number(date.slice(8, 10));
 
+function assertScheduleFits(e: ExpenseRow, kind: ExpenseRow['kind'], dto: UpdateInput) {
+  if (dto.schedule && kind === 'one_off') {
+    throw new BadRequestException([{ path: 'schedule', message: 'One-off expenses have no schedule' }]);
+  }
+  if (kind === 'recurring' && e.kind === 'one_off' && !dto.schedule) {
+    throw new BadRequestException([{ path: 'schedule', message: 'Choose how often it repeats' }]);
+  }
+}
+
+/** The plain fields a PATCH sets. */
+function fieldChanges(dto: UpdateInput): Prisma.ExpenseUncheckedUpdateInput {
+  const data: Prisma.ExpenseUncheckedUpdateInput = {
+    name: dto.name,
+    categoryId: dto.categoryId,
+    provider: dto.provider,
+    amountMinor: dto.amountMinor === undefined ? undefined : BigInt(dto.amountMinor),
+    currency: dto.currency,
+    paymentMethodId: dto.paymentMethodId,
+    autoRenew: dto.autoRenew,
+    status: dto.status,
+    notes: dto.notes,
+  };
+  // Optional text fields arrive as null when cleared; only send what the client actually included.
+  for (const key of ['provider', 'notes'] as const) if (!(key in dto)) delete data[key];
+  return data;
+}
+
+/** Converting between one-off and recurring. Returns the request as the rest of the update should read it. */
+function switchKind(e: ExpenseRow, kind: ExpenseRow['kind'], dto: UpdateInput, data: Prisma.ExpenseUncheckedUpdateInput): UpdateInput {
+  data.kind = kind;
+  if (kind === 'one_off') {
+    // Past payments stay in its history; only the schedule goes.
+    Object.assign(data, { intervalUnit: null, intervalCount: null, anchorDay: null, endsOn: null, autoRenew: false });
+    return dto;
+  }
+  data.settledAt = null;
+  // A paid one-off's old due date is spent; without a new one it lands in "Needs a date".
+  return e.settledAt && dto.nextDueDate === undefined ? { ...dto, nextDueDate: null } : dto;
+}
+
 @Injectable()
 export class ExpensesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async list(userId: string, q: ListQuery) {
     const dir = q.order;
-    const orderBy: Prisma.ExpenseOrderByWithRelationInput[] =
-      q.sort === 'amount'
-        ? [{ amountMinor: dir }]
-        : q.sort === 'name'
-          ? [{ name: dir }]
-          : [{ nextDueDate: { sort: dir, nulls: 'last' } }, { name: 'asc' }];
+    const orderings: Record<ListQuery['sort'], Prisma.ExpenseOrderByWithRelationInput[]> = {
+      amount: [{ amountMinor: dir }],
+      name: [{ name: dir }],
+      nextDueDate: [{ nextDueDate: { sort: dir, nulls: 'last' } }, { name: 'asc' }],
+    };
+    const orderBy = orderings[q.sort];
     const rows = await this.prisma.expense.findMany({
       where: {
         userId,
@@ -142,63 +182,37 @@ export class ExpensesService {
     const e = await this.find(userId, id);
     await this.assertOwnedRefs(userId, dto.categoryId, dto.paymentMethodId);
     const kind = dto.kind ?? e.kind;
-    if (dto.schedule && kind === 'one_off') {
-      throw new BadRequestException([{ path: 'schedule', message: 'One-off expenses have no schedule' }]);
-    }
-    if (kind === 'recurring' && e.kind === 'one_off' && !dto.schedule) {
-      throw new BadRequestException([{ path: 'schedule', message: 'Choose how often it repeats' }]);
-    }
+    assertScheduleFits(e, kind, dto);
 
-    const data: Prisma.ExpenseUncheckedUpdateInput = {
-      name: dto.name,
-      categoryId: dto.categoryId,
-      provider: dto.provider,
-      amountMinor: dto.amountMinor === undefined ? undefined : BigInt(dto.amountMinor),
-      currency: dto.currency,
-      paymentMethodId: dto.paymentMethodId,
-      autoRenew: dto.autoRenew,
-      status: dto.status,
-      notes: dto.notes,
-    };
-    // Optional text fields arrive as null when cleared; only send what the client actually included.
-    for (const k of ['provider', 'notes'] as const) if (!(k in dto)) delete data[k];
+    const data = fieldChanges(dto);
+    if (kind !== e.kind) dto = switchKind(e, kind, dto, data);
 
-    if (kind !== e.kind) {
-      data.kind = kind;
-      if (kind === 'one_off') {
-        // Past payments stay in its history; only the schedule goes.
-        Object.assign(data, { intervalUnit: null, intervalCount: null, anchorDay: null, endsOn: null, autoRenew: false });
-      } else {
-        data.settledAt = null;
-        // A paid one-off's old due date is spent; without a new one it lands in "Needs a date".
-        if (e.settledAt && dto.nextDueDate === undefined) dto = { ...dto, nextDueDate: null };
-      }
-    }
-
-    if (kind === 'recurring') {
-      const unit = dto.schedule?.unit ?? e.intervalUnit!;
-      if (dto.schedule) {
-        data.intervalUnit = dto.schedule.unit;
-        data.intervalCount = dto.schedule.count;
-        data.endsOn = dto.schedule.endsOn ? toDbDate(dto.schedule.endsOn) : null;
-        if (e.kind === 'recurring' && dto.nextDueDate === undefined) this.applyEnd(e, dto.schedule, data);
-      }
-      const endsOn = dto.schedule ? dto.schedule.endsOn : fromDbDateOrNull(e.endsOn);
-      if (dto.nextDueDate && endsOn && dto.nextDueDate > endsOn) {
-        throw new BadRequestException([{ path: 'nextDueDate', message: 'That’s after it ends' }]);
-      }
-      if (dto.nextDueDate !== undefined) {
-        data.nextDueDate = dto.nextDueDate ? toDbDate(dto.nextDueDate) : null;
-        data.anchorDay = anchored(unit) && dto.nextDueDate ? dayOf(dto.nextDueDate) : null; // a new date re-anchors
-      } else if (dto.schedule) {
-        const next = fromDbDateOrNull(e.nextDueDate);
-        data.anchorDay = anchored(unit) && next ? (e.anchorDay ?? dayOf(next)) : null;
-      }
-    } else if (dto.nextDueDate !== undefined) {
-      data.nextDueDate = dto.nextDueDate ? toDbDate(dto.nextDueDate) : null;
-    }
+    if (kind === 'recurring') this.recurringChanges(e, dto, data);
+    else if (dto.nextDueDate !== undefined) data.nextDueDate = dto.nextDueDate ? toDbDate(dto.nextDueDate) : null;
 
     return this.dto(userId, await this.prisma.expense.update({ where: { id }, data, include: expenseInclude }));
+  }
+
+  /** Schedule, end and due date for an expense that is (or is becoming) recurring. */
+  private recurringChanges(e: ExpenseRow, dto: UpdateInput, data: Prisma.ExpenseUncheckedUpdateInput) {
+    const unit = dto.schedule?.unit ?? e.intervalUnit!;
+    if (dto.schedule) {
+      data.intervalUnit = dto.schedule.unit;
+      data.intervalCount = dto.schedule.count;
+      data.endsOn = dto.schedule.endsOn ? toDbDate(dto.schedule.endsOn) : null;
+      if (e.kind === 'recurring' && dto.nextDueDate === undefined) this.applyEnd(e, dto.schedule, data);
+    }
+    const endsOn = dto.schedule ? dto.schedule.endsOn : fromDbDateOrNull(e.endsOn);
+    if (dto.nextDueDate && endsOn && dto.nextDueDate > endsOn) {
+      throw new BadRequestException([{ path: 'nextDueDate', message: 'That’s after it ends' }]);
+    }
+    if (dto.nextDueDate !== undefined) {
+      data.nextDueDate = dto.nextDueDate ? toDbDate(dto.nextDueDate) : null;
+      data.anchorDay = anchored(unit) && dto.nextDueDate ? dayOf(dto.nextDueDate) : null; // a new date re-anchors
+    } else if (dto.schedule) {
+      const next = fromDbDateOrNull(e.nextDueDate);
+      data.anchorDay = anchored(unit) && next ? (e.anchorDay ?? dayOf(next)) : null;
+    }
   }
 
   /**

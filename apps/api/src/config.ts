@@ -4,7 +4,7 @@ import { normalizeEmail } from 'shared';
 const optional = z
   .string()
   .optional()
-  .transform((v) => (v ? v : undefined)); // treat KEY= (empty) as unset
+  .transform((value) => value || undefined); // treat KEY= (empty) as unset
 
 const Env = z
   .object({

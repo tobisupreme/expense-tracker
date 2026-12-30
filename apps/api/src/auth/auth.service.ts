@@ -70,6 +70,30 @@ export function toUserDto(u: DbUser): User {
   };
 }
 
+/** Why a refresh token can't be used (audit reason), or null if it can. */
+function refreshFailure(row: { revokedAt: Date | null; expiresAt: Date } | null) {
+  if (!row) return 'unknown_token';
+  if (row.revokedAt) return 'revoked_token';
+  if (row.expiresAt < new Date()) return 'expired_token';
+  return null;
+}
+
+/** Why a login failed, for the audit log. */
+function loginFailure(user: { passwordHash: string | null } | null) {
+  if (!user) return 'unknown_email';
+  if (!user.passwordHash) return 'no_password_google_account';
+  return 'wrong_password';
+}
+
+/** Why an emailed link's token can't be used (audit reason), or null if it can. */
+function emailTokenFailure(row: { purpose: string; usedAt: Date | null; expiresAt: Date } | null, purpose: 'verify' | 'reset') {
+  if (!row) return 'unknown_token';
+  if (row.purpose !== purpose) return 'wrong_token_type';
+  if (row.usedAt) return 'already_used';
+  if (row.expiresAt < new Date()) return 'expired';
+  return null;
+}
+
 @Injectable()
 export class AuthService {
   private dummyHash?: Promise<string>;
@@ -122,7 +146,7 @@ export class AuthService {
       where: { tokenHash: hashToken(token) },
       include: { user: true },
     });
-    const reason = !row ? 'unknown_token' : row.revokedAt ? 'revoked_token' : row.expiresAt < new Date() ? 'expired_token' : null;
+    const reason = refreshFailure(row);
     if (reason) {
       clearSessionCookies(res);
       this.audit('refresh', 'failure', { reason, userId: row?.userId });
@@ -194,7 +218,7 @@ export class AuthService {
     this.dummyHash ??= argon2.hash('timing-equaliser');
     const ok = await argon2.verify(user?.passwordHash ?? (await this.dummyHash), dto.password);
     if (!user?.passwordHash || !ok) {
-      const reason = !user ? 'unknown_email' : !user.passwordHash ? 'no_password_google_account' : 'wrong_password';
+      const reason = loginFailure(user);
       this.audit('login', 'failure', { ...this.who(dto.email), reason, userId: user?.id });
       throw new UnauthorizedException('Invalid email or password');
     }
@@ -261,15 +285,7 @@ export class AuthService {
       where: { tokenHash: hashToken(token) },
       include: { user: true },
     });
-    const reason = !row
-      ? 'unknown_token'
-      : row.purpose !== purpose
-        ? 'wrong_token_type'
-        : row.usedAt
-          ? 'already_used'
-          : row.expiresAt < new Date()
-            ? 'expired'
-            : null;
+    const reason = emailTokenFailure(row, purpose);
     if (reason) {
       this.audit(purpose === 'verify' ? 'verify_email' : 'reset_password', 'failure', { reason, userId: row?.userId });
       throw new BadRequestException('This link is invalid or has expired');

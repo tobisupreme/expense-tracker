@@ -40,7 +40,7 @@ export class AdminController {
   @Post('email-domains')
   async upsertDomain(@Body(new ZodPipe(DomainOverrideRequest)) body: { domain: string; action: 'block' | 'allow' }) {
     const domain = normalizeDomain(body.domain);
-    if (!domain || !domain.includes('.')) throw new BadRequestException([{ path: 'domain', message: 'Invalid domain' }]);
+    if (!domain?.includes('.')) throw new BadRequestException([{ path: 'domain', message: 'Invalid domain' }]);
     const r = await this.prisma.emailDomainOverride.upsert({
       where: { domain },
       create: { domain, action: body.action },

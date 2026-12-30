@@ -64,8 +64,11 @@ export function digest(
   b: DigestBuckets,
   fmt: { money: (minor: number, currency: string) => string; date: (iso: string) => string },
 ): Mail {
-  const line = (i: DigestItem) =>
-    `${i.name} · ${fmt.money(i.amountMinor, i.currency)} · ${i.nextDueDate ? fmt.date(i.nextDueDate) : ''}${i.missedPeriods > 1 ? ` · ${i.missedPeriods} periods missed` : ''}`;
+  const line = (i: DigestItem) => {
+    const due = i.nextDueDate ? fmt.date(i.nextDueDate) : '';
+    const missed = i.missedPeriods > 1 ? ' · ' + i.missedPeriods + ' periods missed' : '';
+    return `${i.name} · ${fmt.money(i.amountMinor, i.currency)} · ${due}${missed}`;
+  };
   const sections: [string, DigestItem[], string][] = [
     ['Past due', b.pastDue, '#b91c1c'],
     ['Due today', b.dueToday, '#0f172a'],

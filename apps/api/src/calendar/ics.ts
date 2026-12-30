@@ -3,7 +3,14 @@ import { addDays } from 'shared';
 export type IcsEvent = { uid: string; date: string; summary: string; description: string };
 
 /** RFC 5545 TEXT escaping. */
-const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+// Backslashes first, so the ones added for the others aren't doubled.
+const esc = (text: string) =>
+  text
+    .replaceAll('\\', String.raw`\\`)
+    .replaceAll(';', String.raw`\;`)
+    .replaceAll(',', String.raw`\,`)
+    .replaceAll('\r\n', String.raw`\n`)
+    .replaceAll('\n', String.raw`\n`);
 
 /** Fold to 75 octets per line (continuations start with a space) without splitting a UTF-8 character. */
 export function fold(line: string): string {
