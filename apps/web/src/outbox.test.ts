@@ -20,7 +20,7 @@ vi.mock('./persist', () => ({
 }));
 
 const { api, ApiError } = await import('./api');
-const { addExpense, addNamed, discardAllFor, pendingFor, sync } = await import('./outbox');
+const { addExpense, addNamed, deleteNamed, discardAllFor, pendingFor, renameNamed, sync, taxonomyView } = await import('./outbox');
 const apiMock = vi.mocked(api);
 
 const taxi = { kind: 'one_off', name: 'Taxi', amountMinor: 2_500, currency: 'ngn' } as const;
@@ -106,5 +106,54 @@ describe('outbox', () => {
   it('refuses a name the user already has, without queueing it', () => {
     expect(() => addNamed('user-1', 'payment-methods', 'cash', [{ id: 'cash', name: 'Cash' }])).toThrow('"Cash" already exists');
     expect(pendingFor('user-1')).toEqual([]);
+  });
+
+  describe('renaming and deleting', () => {
+    const rent = { id: 'rent', name: 'Rent' };
+    const other = { id: 'other', name: 'Other' };
+    const view = () => taxonomyView(pendingFor('user-1'), 'categories', [rent, other]);
+
+    it('shows a rename at once, sends it, and counts an item already gone as done', async () => {
+      renameNamed('user-1', 'categories', rent, 'Housing', [rent, other]);
+      expect(view().items.map((item) => item.name)).toEqual(['Housing', 'Other']);
+      expect(view().current('rent')).toEqual({ id: 'rent', name: 'Housing' });
+      apiMock.mockRejectedValueOnce(new ApiError(404, 'Not found'));
+      await sync(queryClient, 'user-1');
+      expect(apiMock).toHaveBeenCalledWith('/categories/rent', { method: 'PATCH', body: { name: 'Housing' } });
+      expect(pendingFor('user-1')).toEqual([]);
+    });
+
+    it('refuses a rename to a name the user already has', () => {
+      expect(() => renameNamed('user-1', 'categories', rent, 'other', [rent, other])).toThrow('"Other" already exists');
+    });
+
+    it('moves a deleted category’s expenses to Other, adding Other first when there is none', async () => {
+      deleteNamed('user-1', 'categories', rent, [rent]);
+      const [created, deleted] = pendingFor('user-1');
+      expect(created).toMatchObject({ op: 'create', body: { name: 'Other' } });
+      expect(deleted).toMatchObject({ op: 'delete', targetId: 'rent', moveTo: created.id });
+      const now = taxonomyView(pendingFor('user-1'), 'categories', [rent]);
+      expect(now.items.map((item) => item.name)).toEqual(['Other']);
+      expect(now.current('rent')).toEqual({ id: created.id, name: 'Other' });
+      expect(now.currentName('Rent')).toBe('Other');
+      apiMock.mockImplementation(async (_path, options) => options?.body as never);
+      await sync(queryClient, 'user-1');
+      expect(apiMock.mock.calls.map(([path]) => path)).toEqual(['/categories', '/categories/rent']);
+    });
+
+    it('leaves expenses uncategorised when Other itself is deleted', () => {
+      deleteNamed('user-1', 'categories', other, [rent, other]);
+      expect(view().current('other')).toBeNull();
+    });
+
+    it('changes an unsynced item’s queued create instead of queueing more', () => {
+      const food = addNamed('user-1', 'categories', 'Food', [rent, other]);
+      addExpense('user-1', { ...taxi, categoryId: food.id });
+      renameNamed('user-1', 'categories', food, 'Groceries', [rent, other, food]);
+      expect(pendingFor('user-1')[0]).toMatchObject({ id: food.id, op: 'create', body: { name: 'Groceries' } });
+      deleteNamed('user-1', 'categories', { ...food, name: 'Groceries' }, [rent, other, food]);
+      expect(pendingFor('user-1').map((entry) => entry.op)).toEqual(['create']);
+      expect(pendingFor('user-1')[0].body).toMatchObject({ name: 'Taxi', categoryId: 'other' });
+    });
   });
 });

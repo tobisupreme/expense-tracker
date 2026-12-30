@@ -68,7 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     const unsent = user ? pendingFor(user.id).length : 0;
     if (unsent) {
-      const what = unsent === 1 ? '1 addition hasn’t' : `${unsent} additions haven’t`;
+      const what = unsent === 1 ? '1 change hasn’t' : `${unsent} changes haven’t`;
       const it = unsent === 1 ? 'it' : 'them';
       if (!window.confirm(`${what} synced yet. Signing out deletes ${it} from this device. Sign out anyway?`)) return;
       discardAllFor(user!.id);

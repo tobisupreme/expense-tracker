@@ -6,9 +6,10 @@ import { indexedDbStorage } from './persist';
 import type { Taxonomy } from './queries';
 
 /*
- * Expenses, categories and payment methods added on this device that the API hasn't confirmed yet.
- * Every add goes through here, online or not, so it never waits on the network. They're sent in the
- * order they were added, so a category added offline reaches the API before the expense that uses it.
+ * Changes made on this device that the API hasn't confirmed yet: new expenses, and new, renamed or
+ * deleted categories and payment methods. They all go through here, online or not, so none waits on
+ * the network. They're sent in the order they were made, so a category added offline reaches the API
+ * before the expense that uses it. Screens show them as already done (queries.ts).
  *
  * Kept under its own IndexedDB key rather than in the query cache, so nothing that resets the cache
  * (its 7-day expiry, a CACHE_VERSION bump, a refetch, an expired session) can lose one. Each entry
@@ -24,10 +25,17 @@ type Queued = {
   /** Why the API turned it down. It's kept, unsent, until the user discards it. */
   error?: string;
 };
-/** `kind` is the API collection it's posted to. Bodies are as parsed by the API's schema: trimmed, defaults applied. */
-export type ExpenseEntry = Queued & { kind: 'expenses'; body: ReturnType<typeof ExpenseCreate.parse> };
-export type NamedEntry = Queued & { kind: Taxonomy; body: { name: string } };
+/** `kind` is the API collection it goes to. Bodies are as parsed by the API's schema: trimmed, defaults applied. */
+export type ExpenseEntry = Queued & { kind: 'expenses'; op: 'create'; body: ReturnType<typeof ExpenseCreate.parse> };
+/** For a create, `id` is the item's own; renames and deletes name theirs in `targetId`. `body.name` is always its name. */
+type NamedBase = Queued & { kind: Taxonomy; body: { name: string } };
+export type NamedEntry =
+  | (NamedBase & { op: 'create' })
+  | (NamedBase & { op: 'rename'; targetId: string })
+  /** `moveTo`: the category its expenses move to ("Other", as the API picks it); none: they're left without one. */
+  | (NamedBase & { op: 'delete'; targetId: string; moveTo?: string });
 export type OutboxEntry = ExpenseEntry | NamedEntry;
+export type OutboxOp = OutboxEntry['op'];
 
 const STORAGE_KEY = 'outbox';
 let entries: OutboxEntry[] = [];
@@ -37,8 +45,9 @@ const notify = () => listeners.forEach((listener) => listener());
 const loaded = indexedDbStorage.getItem(STORAGE_KEY).then(
   (saved) => {
     // Anything added before the saved list finished loading goes after it.
-    // Entries saved before categories could be queued have no kind: they're all expenses.
-    if (saved) entries = [...(JSON.parse(saved) as OutboxEntry[]).map((entry) => ({ ...entry, kind: entry.kind ?? 'expenses' }) as OutboxEntry), ...entries];
+    // Entries saved before categories could be queued have no kind or op: they're all new expenses.
+    const upgrade = (entry: OutboxEntry) => ({ ...entry, kind: entry.kind ?? 'expenses', op: entry.op ?? 'create' }) as OutboxEntry;
+    if (saved) entries = [...(JSON.parse(saved) as OutboxEntry[]).map(upgrade), ...entries];
     notify();
   },
   () => {}, // IndexedDB unavailable (blocked by the browser): the outbox lasts for this visit only.
@@ -57,7 +66,7 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-/** This user's unsent adds, oldest first. */
+/** This user's unsent changes, oldest first. */
 export function useOutbox(userId: string | undefined) {
   const all = useSyncExternalStore(subscribe, () => entries);
   return all.filter((entry) => entry.userId === userId);
@@ -81,7 +90,8 @@ type Issues = { issues: { path: PropertyKey[]; message: string }[] };
 const invalid = ({ issues }: Issues) =>
   new ApiError(400, 'Please fix the highlighted fields', Object.fromEntries(issues.map((issue) => [issue.path.join('.'), issue.message])));
 
-function queue(entry: Omit<ExpenseEntry, 'createdAt'> | Omit<NamedEntry, 'createdAt'>) {
+type Unstamped<Entry> = Entry extends OutboxEntry ? Omit<Entry, 'createdAt'> : never;
+function queue(entry: Unstamped<OutboxEntry>) {
   change([...entries, { ...entry, createdAt: new Date().toISOString() } as OutboxEntry]);
 }
 
@@ -93,7 +103,7 @@ export function addExpense(userId: string, input: ExpenseCreate): string {
   const parsed = ExpenseCreate.safeParse(input);
   if (!parsed.success) throw invalid(parsed.error);
   const id = newId();
-  queue({ id, userId, kind: 'expenses', body: parsed.data });
+  queue({ id, userId, kind: 'expenses', op: 'create', body: parsed.data });
   return id;
 }
 
@@ -101,18 +111,72 @@ const sameName = (one: string, other: string) => one.toLowerCase() === other.toL
 export const byName = (items: NamedItem[]) => [...items].sort((one, other) => one.name.localeCompare(other.name));
 
 /**
- * Queues a new category or payment method and returns it at once, checked as the API would: a name
- * the user already has (in `existing`, the list on screen) is refused here, since offline the API can't.
+ * Checks a name as the API would. A name the user already has (in `existing`, the list on screen) is
+ * refused here, since offline the API can't.
  */
-export function addNamed(userId: string, kind: Taxonomy, input: string, existing: NamedItem[] = []): NamedItem {
+function checkName(input: string, existing: NamedItem[], exceptId?: string) {
   const parsed = NamedItemRequest.safeParse({ name: input });
   if (!parsed.success) throw invalid(parsed.error);
   const { name } = parsed.data;
-  const clash = existing.find((item) => sameName(item.name, name));
+  const clash = existing.find((item) => item.id !== exceptId && sameName(item.name, name));
   if (clash) throw new ApiError(409, `"${clash.name}" already exists`, { name: `"${clash.name}" already exists` });
+  return name;
+}
+
+/** Queues a new category or payment method and returns it at once. */
+export function addNamed(userId: string, kind: Taxonomy, input: string, existing: NamedItem[] = []): NamedItem {
+  const name = checkName(input, existing);
   const id = newId();
-  queue({ id, userId, kind, body: { name } });
+  queue({ id, userId, kind, op: 'create', body: { name } });
   return { id, name };
+}
+
+/** The queued create of an item that hasn't synced, unless it's being sent right now. */
+const unsentCreate = (id: string) =>
+  id === sending ? undefined : entries.find((entry) => entry.id === id && entry.op === 'create');
+
+/** Queues a rename. An item that hasn't synced yet just has its queued create renamed (and retried, if it was turned down). */
+export function renameNamed(userId: string, kind: Taxonomy, item: NamedItem, input: string, existing: NamedItem[]) {
+  const name = checkName(input, existing, item.id);
+  if (unsentCreate(item.id)) {
+    change(entries.map((entry) => (entry.id === item.id && entry.kind === kind ? { ...entry, body: { name }, error: undefined } : entry)));
+  } else {
+    queue({ id: newId(), userId, kind, op: 'rename', targetId: item.id, body: { name } });
+  }
+}
+
+/**
+ * Queues a delete, doing what the API will: a deleted category's expenses move to "Other" (added if
+ * the user has none; deleting "Other" itself leaves them uncategorised), a payment method's are left
+ * without one. An item that hasn't synced yet just has its queued create dropped, and queued expenses
+ * that use it move the same way.
+ */
+export function deleteNamed(userId: string, kind: Taxonomy, item: NamedItem, existing: NamedItem[]) {
+  let moveTo: string | undefined;
+  if (kind === 'categories' && !sameName(item.name, 'Other')) {
+    moveTo = existing.find((other) => sameName(other.name, 'Other'))?.id ?? addNamed(userId, kind, 'Other', existing).id;
+  }
+  if (unsentCreate(item.id)) {
+    change(entries.filter((entry) => entry.id !== item.id));
+    remapId(kind, item.id, moveTo);
+  } else {
+    queue({ id: newId(), userId, kind, op: 'delete', targetId: item.id, body: { name: item.name }, ...(moveTo && { moveTo }) });
+  }
+}
+
+const refField = { categories: 'categoryId', 'payment-methods': 'paymentMethodId' } as const;
+
+/** Points every queued change that names one item at another instead (`to` undefined: at none). */
+function remapId(kind: Taxonomy, from: string, to: string | undefined) {
+  const field = refField[kind];
+  const swap = (id: string | undefined) => (id === from ? to : id);
+  change(
+    entries.map((entry) => {
+      if (entry.kind === 'expenses') return entry.body[field] === from ? { ...entry, body: { ...entry.body, [field]: to ?? null } } : entry;
+      if (entry.kind !== kind || entry.op === 'create') return entry;
+      return { ...entry, targetId: swap(entry.targetId)!, ...(entry.op === 'delete' && { moveTo: swap(entry.moveTo) }) };
+    }),
+  );
 }
 
 /** No answer worth acting on: offline, signed out, rate-limited or the API is down. Try again later. */
@@ -120,6 +184,8 @@ const tryLater = (error: unknown) =>
   !(error instanceof ApiError) || [401, 408, 429].includes(error.status) || error.status >= 500;
 
 let syncing = false;
+/** The entry being sent right now: it can't be changed in place any more. */
+let sending: string | undefined;
 
 /** Sends this user's entries in order. Exported for the test; components use useOutboxSync. */
 export async function sync(queryClient: QueryClient, userId: string) {
@@ -130,8 +196,9 @@ export async function sync(queryClient: QueryClient, userId: string) {
     const next = () => entries.find((entry) => entry.userId === userId && !entry.error);
     for (let entry = next(); entry; entry = next()) {
       const { id } = entry;
+      sending = id;
       try {
-        await (entry.kind === 'expenses' ? sendExpense(queryClient, entry) : sendNamed(queryClient, entry));
+        await send(queryClient, entry);
         discard(id);
       } catch (error) {
         if (tryLater(error)) return; // stop, so later entries still go in the order they were added
@@ -141,7 +208,14 @@ export async function sync(queryClient: QueryClient, userId: string) {
     }
   } finally {
     syncing = false;
+    sending = undefined;
   }
+}
+
+function send(queryClient: QueryClient, entry: OutboxEntry) {
+  if (entry.kind === 'expenses') return sendExpense(queryClient, entry);
+  if (entry.op === 'create') return sendNamed(queryClient, entry);
+  return sendChange(queryClient, entry);
 }
 
 async function sendExpense(queryClient: QueryClient, { id, body }: ExpenseEntry) {
@@ -152,8 +226,6 @@ async function sendExpense(queryClient: QueryClient, { id, body }: ExpenseEntry)
   void queryClient.invalidateQueries({ queryKey: ['analytics'] });
 }
 
-const refField = { categories: 'categoryId', 'payment-methods': 'paymentMethodId' } as const;
-
 async function sendNamed(queryClient: QueryClient, { id, kind, body }: NamedEntry) {
   let saved: NamedItem;
   try {
@@ -161,18 +233,26 @@ async function sendNamed(queryClient: QueryClient, { id, kind, body }: NamedEntr
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 409)) throw error;
     // The name was taken while this waited (added on another device): use that one instead,
-    // in every expense queued with this one.
+    // in every change queued with this one.
     const taken = (await api<NamedItem[]>(`/${kind}`)).find((item) => sameName(item.name, body.name));
     if (!taken) throw error;
     saved = taken;
-    const field = refField[kind];
-    change(
-      entries.map((queued) =>
-        queued.kind === 'expenses' && queued.body[field] === id ? { ...queued, body: { ...queued.body, [field]: taken.id } } : queued,
-      ),
-    );
+    remapId(kind, id, taken.id);
   }
   queryClient.setQueryData<NamedItem[]>([kind], (list) => list && byName([...list.filter((item) => item.id !== id && item.id !== saved.id), saved]));
+}
+
+/** A rename or delete. Already gone (deleted on another device) counts as done. */
+async function sendChange(queryClient: QueryClient, entry: Extract<NamedEntry, { targetId: string }>) {
+  const path = `/${entry.kind}/${entry.targetId}`;
+  try {
+    await (entry.op === 'rename' ? api(path, { method: 'PATCH', body: entry.body }) : api(path, { method: 'DELETE' }));
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 404)) throw error;
+  }
+  // Expenses and payments carry its name: fetch them before the local change goes, so nothing flickers.
+  await Promise.all([entry.kind, 'expenses', 'payments'].map((key) => queryClient.refetchQueries({ queryKey: [key] })));
+  void queryClient.invalidateQueries({ queryKey: ['analytics'] });
 }
 
 /** Sends the outbox while signed in: now, after each new entry, on reconnecting, and every 30 seconds. */
@@ -194,9 +274,41 @@ export function useOutboxSync(userId: string | undefined) {
   }, [queryClient, userId]);
 }
 
+/** What something pointing at an item shows: its current name, "Other" once a category is deleted, or none. */
+export type Lookup = (id: string | null | undefined, knownName?: string) => NamedItem | null;
+
+/**
+ * A list as it will be once the queue is sent (`confirmed` is the API's copy), and `current` for
+ * whatever points at one of its items. `changed` says whether queued renames or deletes touch an item.
+ */
+export function taxonomyView(queued: OutboxEntry[], kind: Taxonomy, confirmed: NamedItem[] = []) {
+  const names = new Map(confirmed.map((item) => [item.id, item.name]));
+  const renamed = new Map<string, string>();
+  const movedTo = new Map<string, string | undefined>();
+  for (const entry of queued) {
+    if (entry.kind !== kind) continue;
+    if (entry.op === 'create') names.set(entry.id, entry.body.name);
+    else if (entry.op === 'rename') renamed.set(entry.targetId, entry.body.name);
+    else movedTo.set(entry.targetId, entry.moveTo);
+  }
+  // Ends: a delete only moves to "Other", and "Other" itself moves nowhere.
+  const current: Lookup = (id, knownName) => {
+    if (!id) return null;
+    if (movedTo.has(id)) return current(movedTo.get(id));
+    const name = renamed.get(id) ?? names.get(id) ?? knownName;
+    return name === undefined ? null : { id, name };
+  };
+  const changed = (id: string | null | undefined) => !!id && (renamed.has(id) || movedTo.has(id));
+  const items = byName([...names.keys()].filter((id) => !movedTo.has(id)).map((id) => current(id)!));
+  /** A name as the API sent it (payments carry only the category's name) → what it shows now. */
+  const currentName = (name: string | null) => {
+    const item = name === null ? undefined : confirmed.find((candidate) => sameName(candidate.name, name));
+    return item && changed(item.id) ? (current(item.id)?.name ?? null) : name;
+  };
+  return { items, current, changed, currentName };
+}
+
 const anchored = (unit: string) => unit === 'month' || unit === 'year';
-const named = (items: NamedItem[] | undefined, id: string | null | undefined) =>
-  (id && items?.find((item) => item.id === id)) || null;
 
 function pendingExpense({ id, body, createdAt }: ExpenseEntry, category: NamedItem | null, paymentMethod: NamedItem | null): Expense {
   const schedule =
@@ -234,20 +346,20 @@ function pendingExpense({ id, body, createdAt }: ExpenseEntry, category: NamedIt
  * The expense (and, for a paid one-off, the payment) each entry will become, built the way the API
  * builds them, so screens show it before it syncs. Missed periods are counted on read (queries.ts).
  */
-export function pendingRows(queued: OutboxEntry[], categories?: NamedItem[], paymentMethods?: NamedItem[]) {
+export function pendingRows(queued: OutboxEntry[], category: Lookup, paymentMethod: Lookup) {
   const expenses: Expense[] = [];
   const payments: Payment[] = [];
   for (const entry of queued) {
     if (entry.kind !== 'expenses') continue;
     const { id, body, createdAt } = entry;
-    const category = named(categories, body.categoryId);
-    expenses.push(pendingExpense(entry, category, named(paymentMethods, body.paymentMethodId)));
+    const categoryNow = category(body.categoryId);
+    expenses.push(pendingExpense(entry, categoryNow, paymentMethod(body.paymentMethodId)));
     if (body.kind === 'one_off' && body.paidOn) {
       payments.push({
         id: `pending-${id}`,
         expenseId: id,
         expenseName: body.name,
-        categoryName: category?.name ?? null,
+        categoryName: categoryNow?.name ?? null,
         paidOn: body.paidOn,
         amountMinor: body.amountMinor,
         currency: body.currency,
