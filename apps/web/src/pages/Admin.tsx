@@ -60,7 +60,7 @@ export function Admin() {
 }
 
 /** Settings section: hairline on top, display title, optional description. */
-function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+function Section({ title, description, children }: Readonly<{ title: string; description?: ReactNode; children: ReactNode }>) {
   return (
     <section className="space-y-6 border-t border-line pt-8 pb-11 first:border-t-0 first:pt-2">
       <div className="space-y-1.5">

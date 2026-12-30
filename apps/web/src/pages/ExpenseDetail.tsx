@@ -46,7 +46,7 @@ export function ExpenseDetail() {
     ['Category', e.category?.name ?? 'Uncategorised', 'text'],
     ['Provider', e.provider, 'text'],
     ['Payment method', e.paymentMethod?.name ?? null, 'text'],
-    ['Auto-renews', e.kind === 'recurring' ? (e.autoRenew ? 'Yes' : 'No') : null, 'text'],
+    ['Auto-renews', autoRenewText(e), 'text'],
   ];
   const history = payments.data ?? [];
 
@@ -129,6 +129,12 @@ export function ExpenseDetail() {
   );
 }
 
+/** Only recurring expenses renew. */
+const autoRenewText = (e: Expense) => {
+  if (e.kind !== 'recurring') return null;
+  return e.autoRenew ? 'Yes' : 'No';
+};
+
 function payHint(e: Expense, today: string) {
   if (!e.schedule) return 'Paying it settles this one-off expense.';
   const next = nextDue(e.nextDueDate!, e.schedule);
@@ -136,7 +142,7 @@ function payHint(e: Expense, today: string) {
 }
 
 /** "Overdue since Fri 20 Nov, 2 days ago." and friends. */
-function StatusLine({ e, today }: { e: Expense; today: string }) {
+function StatusLine({ e, today }: Readonly<{ e: Expense; today: string }>) {
   const cls = 'mt-2 text-[15px] font-semibold sm:text-[17px]';
   if (e.status === 'cancelled') return <p className={`${cls} text-muted`}>Cancelled. Its payment history is kept.</p>;
   if (e.settledAt && e.schedule) return <p className={`${cls} text-mint-text`}>Finished. Its last payment was due {longDate(e.nextDueDate!)}.</p>;

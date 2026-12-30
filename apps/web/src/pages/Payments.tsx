@@ -39,8 +39,8 @@ export function Payments() {
         <div className="min-w-0">
           <h1 className="display text-[34px] tracking-[-0.03em] sm:text-[40px] lg:text-[48px]">Payments</h1>
           <p className="mt-2 text-[15px] text-text sm:text-[17px]">
-            Every payment you’ve recorded, newest first.
-            <span className="hidden sm:inline"> Edit a payment to fix its date, amount or note.</span>
+            Every payment you’ve recorded, newest first.{' '}
+            <span className="hidden sm:inline">Edit a payment to fix its date, amount or note.</span>
           </p>
         </div>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between lg:gap-10">
@@ -62,11 +62,13 @@ export function Payments() {
         </div>
       </header>
 
-      {payments.isPending ? (
+      {payments.isPending && (
         <p className="text-muted">Loading…</p>
-      ) : !all.length ? (
+      )}
+      {!payments.isPending && !all.length && (
         <PaymentRows payments={[]} />
-      ) : (
+      )}
+      {!payments.isPending && all.length > 0 && (
         <div className="space-y-2">
           {[...groups].map(([ym, list]) => (
             <section key={ym} aria-labelledby={`m-${ym}`}>

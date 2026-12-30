@@ -97,7 +97,7 @@ function oftenOf(f: FormState): Often {
 
 const DETAIL_FIELDS = new Set(['provider', 'paymentMethodId', 'autoRenew', 'notes']);
 
-function ExpenseForm({ existing }: { existing?: Expense }) {
+function ExpenseForm({ existing }: Readonly<{ existing?: Expense }>) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const invalidate = useInvalidateMoney();
@@ -132,48 +132,16 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
 
   const chooseOften = (o: Often) => {
     setOften(o);
-    setF((s) => ({
-      ...s,
-      ...(o === 'every2' ? { preset: 'custom', customCount: '2', customUnit: 'month' } : o === 'custom' ? { preset: 'custom' } : { preset: o }),
-    }));
+    setF((s) => ({ ...s, ...OFTEN_FIELDS[o] }));
   };
 
   const submit = async (ev: FormEvent) => {
     ev.preventDefault();
     const currency = f.currency.trim().toUpperCase();
     const amountMinor = isCurrency(currency) ? parseAmount(f.amount, currency) : null;
-    if (!amountMinor) {
-      return setError(new ApiError(400, 'Please fix the highlighted fields', isCurrency(currency) ? { amountMinor: 'Enter a valid amount' } : { currency: 'Unknown currency code' }));
-    }
-    if (f.kind === 'recurring' && f.ends !== 'never' && !endsOn) {
-      const endsError = f.ends === 'after' ? 'Pick when it’s next due first: payments count from then' : 'Pick the last date it’s due';
-      return setError(new ApiError(400, 'Please fix the highlighted fields', { endsOn: endsError }));
-    }
-    const common = {
-      name: f.name,
-      provider: f.provider || null,
-      amountMinor,
-      currency,
-      categoryId: f.categoryId || null,
-      paymentMethodId: f.paymentMethodId || null,
-      autoRenew: f.autoRenew,
-      status: f.status,
-      notes: f.notes || null,
-    };
-    const body = existing
-      ? {
-          ...common,
-          ...(f.kind !== existing.kind && { kind: f.kind }),
-          ...(f.kind === 'recurring' && { schedule: { ...schedule, endsOn } }),
-          ...(!(paidOneOff && f.kind === 'one_off') && { nextDueDate: f.nextDueDate || null }),
-        }
-      : f.kind === 'recurring'
-        ? { ...common, kind: 'recurring', schedule: { ...schedule, endsOn }, nextDueDate: f.nextDueDate || null }
-        : {
-            ...common,
-            kind: 'one_off',
-            ...(f.oneOffMode === 'paid' ? { paidOn: f.paidOn } : { nextDueDate: (f.oneOffMode === 'due' && f.nextDueDate) || null }),
-          };
+    const problems = formProblems(f, currency, amountMinor, endsOn);
+    if (problems || !amountMinor) return setError(new ApiError(400, 'Please fix the highlighted fields', problems ?? {}));
+    const body = requestBody(f, { amountMinor, currency, schedule: { ...schedule, endsOn }, existing, paidOneOff });
 
     setPending(true);
     setError(null);
@@ -216,7 +184,8 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
           today,
           leadDays: user!.leadDays,
         });
-  const amountText = amountMinor ? money(amountMinor, currency) : money(0, isCurrency(currency) ? currency : 'NGN');
+  const shownCurrency = isCurrency(currency) ? currency : 'NGN';
+  const amountText = money(amountMinor ?? 0, amountMinor ? currency : shownCurrency);
   const categoryName = categories.data?.find((c) => c.id === f.categoryId)?.name;
   const facts = [
     recurring && amountMinor ? ['A year', money(annualEquivalent(amountMinor, schedule.unit, schedule.count), currency)] : null,
@@ -528,7 +497,7 @@ function ExpenseForm({ existing }: { existing?: Expense }) {
 }
 
 /** A question with a visible label for one input and its error under it. */
-function Question({ label, htmlFor, error, children }: { label: string; htmlFor: string; error?: string; children: ReactNode }) {
+function Question({ label, htmlFor, error, children }: Readonly<{ label: string; htmlFor: string; error?: string; children: ReactNode }>) {
   return (
     <div>
       <label htmlFor={htmlFor} className="mb-2.5 block text-base font-semibold text-ink sm:text-[17px]">{label}</label>
@@ -548,7 +517,7 @@ function DateQuestion({
   error,
   hint,
   small = false,
-}: {
+}: Readonly<{
   legend: string;
   label: string;
   value: string;
@@ -557,7 +526,7 @@ function DateQuestion({
   error?: string;
   hint?: string;
   small?: boolean;
-}) {
+}>) {
   const matched = presets.find((p) => p.date === value);
   const [picking, setPicking] = useState(!matched);
   const chip = picking || !matched ? 'pick' : matched.key;
@@ -587,6 +556,59 @@ function DateQuestion({
   );
 }
 
+/** The form fields each "How often?" chip sets. */
+const OFTEN_FIELDS: Record<Often, Partial<FormState>> = {
+  weekly: { preset: 'weekly' },
+  monthly: { preset: 'monthly' },
+  yearly: { preset: 'yearly' },
+  every2: { preset: 'custom', customCount: '2', customUnit: 'month' },
+  custom: { preset: 'custom' },
+};
+
+/** Field errors the API would give for what's on the form, checked before sending; null when it's fine. */
+function formProblems(f: FormState, currency: string, amountMinor: number | null, endsOn: string | null): Record<string, string> | null {
+  if (!amountMinor) return isCurrency(currency) ? { amountMinor: 'Enter a valid amount' } : { currency: 'Unknown currency code' };
+  if (f.kind === 'recurring' && f.ends !== 'never' && !endsOn) {
+    return { endsOn: f.ends === 'after' ? 'Pick when it’s next due first: payments count from then' : 'Pick the last date it’s due' };
+  }
+  return null;
+}
+
+type BodyParts = {
+  amountMinor: number;
+  currency: string;
+  schedule: { unit: IntervalUnit; count: number; endsOn: string | null };
+  existing?: Expense;
+  /** A one-off that's already been paid: its due date is spent, so an edit doesn't send one. */
+  paidOneOff: boolean;
+};
+
+/** What the form sends: a PATCH of the changed shape for an edit, or a full create. */
+function requestBody(f: FormState, { amountMinor, currency, schedule, existing, paidOneOff }: BodyParts) {
+  const common = {
+    name: f.name,
+    provider: f.provider || null,
+    amountMinor,
+    currency,
+    categoryId: f.categoryId || null,
+    paymentMethodId: f.paymentMethodId || null,
+    autoRenew: f.autoRenew,
+    status: f.status,
+    notes: f.notes || null,
+  };
+  if (existing) {
+    return {
+      ...common,
+      ...(f.kind !== existing.kind && { kind: f.kind }),
+      ...(f.kind === 'recurring' && { schedule }),
+      ...(!(paidOneOff && f.kind === 'one_off') && { nextDueDate: f.nextDueDate || null }),
+    };
+  }
+  if (f.kind === 'recurring') return { ...common, kind: 'recurring', schedule, nextDueDate: f.nextDueDate || null };
+  const when = f.oneOffMode === 'paid' ? { paidOn: f.paidOn } : { nextDueDate: (f.oneOffMode === 'due' && f.nextDueDate) || null };
+  return { ...common, kind: 'one_off', ...when };
+}
+
 /** Month and year steps keep to the first date's day (31 Jan → 28 Feb → 31 Mar), as the API anchors them. */
 const anchoredTo = (start: string, s: { unit: IntervalUnit; count: number }) => ({ ...s, anchorDay: Number(start.slice(8, 10)) });
 
@@ -600,10 +622,13 @@ function endOf(f: FormState, s: { unit: IntervalUnit; count: number }): string |
 
 function nextDates(start: string, s: { unit: IntervalUnit; count: number }) {
   const anchor = { ...s, anchorDay: Number(start.slice(8, 10)) };
-  const out: string[] = [];
-  let d = start;
-  for (let i = 0; i < 3; i++) out.push((d = advance(d, anchor)));
-  return out;
+  const dates: string[] = [];
+  let date = start;
+  for (let step = 0; step < 3; step++) {
+    date = advance(date, anchor);
+    dates.push(date);
+  }
+  return dates;
 }
 
 const utc = (iso: string) => {
@@ -617,7 +642,7 @@ const firstOfNextMonth = (iso: string) => {
 
 /** Single-choice chips over a taxonomy, with "None" and "New …" that creates an item inline.
  * ponytail: window.prompt for the name; swap for an inline input if it feels too bare. */
-function TaxonomyChips({ kind, legend, value, onChange, error, small = false }: { kind: Taxonomy; legend: string; value: string; onChange: (v: string) => void; error?: string; small?: boolean }) {
+function TaxonomyChips({ kind, legend, value, onChange, error, small = false }: Readonly<{ kind: Taxonomy; legend: string; value: string; onChange: (v: string) => void; error?: string; small?: boolean }>) {
   const items = useTaxonomy(kind);
   const { user } = useAuth();
   // Queued on the device (outbox.ts) and picked at once, offline or not.

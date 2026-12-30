@@ -46,9 +46,8 @@ export function Expenses() {
   const monthly = list
     .filter((e) => e.status === 'active' && e.monthlyEquivalentMinor !== null)
     .map((e) => ({ amountMinor: e.monthlyEquivalentMinor!, currency: e.currency }));
-  const summary = expenses.data
-    ? `${plural(list.length, 'expense')}${monthly.length ? `. ${sumByCurrency(monthly)} committed every month.` : '.'}`
-    : null;
+  const committed = monthly.length ? `. ${sumByCurrency(monthly)} committed every month.` : '.';
+  const summary = expenses.data ? plural(list.length, 'expense') + committed : null;
 
   const statusOptions = (
     <>
@@ -137,14 +136,16 @@ export function Expenses() {
         {summary && <p className="text-[13px] text-muted md:hidden">{summary}</p>}
       </div>
 
-      {expenses.isPending ? (
+      {expenses.isPending && (
         <p className="text-muted">Loading…</p>
-      ) : !list.length ? (
+      )}
+      {!expenses.isPending && !list.length && (
         <p className="border-t border-line pt-5 text-[15px] text-text">
           No expenses {Object.values(filters).some(Boolean) ? 'match these filters' : 'yet'}.{' '}
           <Link to="/expenses/new" className="font-semibold text-blue-text underline-offset-4 hover:underline">Add one</Link>
         </p>
-      ) : (
+      )}
+      {!expenses.isPending && list.length > 0 && (
         <div>
           <div aria-hidden="true" className={`hidden pb-3 text-[13px] font-semibold text-muted md:grid ${cols}`}>
             <span>Name</span>
@@ -166,7 +167,7 @@ export function Expenses() {
 
 const cols = 'gap-6 md:grid-cols-[minmax(0,1fr)_150px_170px] lg:grid-cols-[minmax(0,1fr)_110px_120px_100px_140px_110px_170px]';
 
-function Row({ e, today }: { e: Expense; today: string }) {
+function Row({ e, today }: Readonly<{ e: Expense; today: string }>) {
   const perMonth = e.monthlyEquivalentMinor !== null ? money(e.monthlyEquivalentMinor, e.currency) : null;
   return (
     <li className="border-t border-line">

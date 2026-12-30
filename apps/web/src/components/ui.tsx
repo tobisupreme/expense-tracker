@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
 import { useId } from 'react';
 
 type Variant = 'primary' | 'secondary' | 'dark' | 'danger' | 'ghost';
@@ -60,7 +60,7 @@ export function SelectField({ label, error, hint, children, ...props }: SelectHT
   );
 }
 
-export function Chevron({ className = '' }: { className?: string }) {
+export function Chevron({ className = '' }: Readonly<{ className?: string }>) {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
       <path d="m6 9 6 6 6-6" />
@@ -68,7 +68,7 @@ export function Chevron({ className = '' }: { className?: string }) {
   );
 }
 
-function FieldMessage({ id, error, hint }: { id: string; error?: string; hint?: ReactNode }) {
+function FieldMessage({ id, error, hint }: Readonly<{ id: string; error?: string; hint?: ReactNode }>) {
   if (error) return <p id={id} className="mt-1.5 text-sm text-danger-text">{error}</p>;
   if (hint) return <p id={id} className="mt-1.5 text-[13px] text-muted">{hint}</p>;
   return null;
@@ -90,20 +90,22 @@ const alertBadges = {
 
 /** A neutral card with ink text; the tone lives in a small round badge, like the app's status dots, not in a tinted fill. */
 export function Alert({ tone = 'error', children }: Readonly<{ tone?: 'error' | 'success' | 'info' | 'warning'; children: ReactNode }>) {
+  // Errors interrupt (role=alert); anything else is a polite live region (<output>).
+  const Live = tone === 'error' ? AlertBox : 'output';
   return (
-    <div role={tone === 'error' ? 'alert' : 'status'} className="flex gap-3 rounded-2xl border border-line bg-raised px-4 py-3.5 text-[15px] text-ink">
+    <Live className="flex gap-3 rounded-2xl border border-line bg-raised px-4 py-3.5 text-[15px] text-ink">
       <span aria-hidden="true" className={`mt-px grid size-[22px] shrink-0 place-items-center rounded-full ${alertBadges[tone]}`}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
           <path d={alertGlyphs[tone]} />
         </svg>
       </span>
       <div className="min-w-0 flex-1">{children}</div>
-    </div>
+    </Live>
   );
 }
 
 /** A titled section. Sections sit on the page, separated by space, not boxed in shadows. */
-export function Card({ title, children, actions }: { title?: string; children: ReactNode; actions?: ReactNode }) {
+export function Card({ title, children, actions }: Readonly<{ title?: string; children: ReactNode; actions?: ReactNode }>) {
   return (
     <section className="rounded-[20px] border border-line bg-raised p-5 sm:p-6">
       {(title || actions) && (
@@ -118,7 +120,7 @@ export function Card({ title, children, actions }: { title?: string; children: R
 }
 
 /** Page title (display type) with an optional line under it and actions on the right. */
-export function PageHeader({ title, sub, actions, back }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; back?: ReactNode }) {
+export function PageHeader({ title, sub, actions, back }: Readonly<{ title: ReactNode; sub?: ReactNode; actions?: ReactNode; back?: ReactNode }>) {
   return (
     <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
@@ -142,7 +144,7 @@ const pillTones = {
 };
 export type PillTone = keyof typeof pillTones;
 
-export function Pill({ tone, children }: { tone: PillTone; children: ReactNode }) {
+export function Pill({ tone, children }: Readonly<{ tone: PillTone; children: ReactNode }>) {
   return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap ${pillTones[tone]}`}>{children}</span>;
 }
 
@@ -158,7 +160,7 @@ export function ChipGroup<T extends string>({
   onChange,
   scroll = false,
   error,
-}: {
+}: Readonly<{
   legend: string;
   hint?: string;
   options: { value: T; label: ReactNode; icon?: ReactNode }[];
@@ -166,7 +168,7 @@ export function ChipGroup<T extends string>({
   onChange: (v: T) => void;
   scroll?: boolean;
   error?: string;
-}) {
+}>) {
   const name = useId();
   return (
     <fieldset className="min-w-0">
@@ -220,3 +222,5 @@ export function Segmented<T extends string>({
     </div>
   );
 }
+
+const AlertBox = (props: HTMLAttributes<HTMLDivElement>) => <div role="alert" {...props} />;

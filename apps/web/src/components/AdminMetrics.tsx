@@ -54,11 +54,11 @@ export function AdminMetrics({ days }: { days: string }) {
 
       <div className="grid gap-12 lg:grid-cols-2 lg:gap-16">
         <ChartCard size="md" title="Signups per day" subtitle="New accounts each day" figure={`${n(m.kpis.signupsInRange)} in range`}
-          table={{ head: ['Day', 'Signups'], rows: m.signupsByDay.map((d) => [shortDate(d.day), d.count]) }}>
+          table={{ head: ['Day', 'Signups'], rows: m.signupsByDay.map((d) => ({ key: d.day, cells: [shortDate(d.day), d.count] })) }}>
           <ColumnChart data={m.signupsByDay} x="day" xFormat={shortDate} format={n} height={200} minTickGap={24} series={[{ key: 'count', label: 'Signups', color: VIZ.series1 }]} />
         </ChartCard>
         <ChartCard size="md" title="Active users per day" subtitle="Signed in and did something" figure={`Average ${activeAvg.toLocaleString(undefined, { maximumFractionDigits: 1 })}`}
-          table={{ head: ['Day', 'Active users'], rows: m.activeByDay.map((d) => [shortDate(d.day), d.count]) }}>
+          table={{ head: ['Day', 'Active users'], rows: m.activeByDay.map((d) => ({ key: d.day, cells: [shortDate(d.day), d.count] })) }}>
           <ColumnChart data={m.activeByDay} x="day" xFormat={shortDate} format={n} height={200} minTickGap={24} series={[{ key: 'count', label: 'Active users', color: VIZ.series1 }]} />
         </ChartCard>
       </div>
@@ -111,7 +111,7 @@ export function AdminMetrics({ days }: { days: string }) {
 
       <div className="grid items-start gap-12 lg:grid-cols-2 lg:gap-16">
         <ChartCard size="md" title="Expenses created" subtitle="Added by hand or from a CSV import" figure={`${n(created)} in range`}
-          table={{ head: ['Day', 'Manual', 'CSV import'], rows: m.expensesBySource.map((d) => [shortDate(d.day), d.manual, d.import]) }}>
+          table={{ head: ['Day', 'Manual', 'CSV import'], rows: m.expensesBySource.map((d) => ({ key: d.day, cells: [shortDate(d.day), d.manual, d.import] })) }}>
           <Legend items={[{ label: 'Manual', color: VIZ.series1 }, { label: 'CSV import', color: VIZ.ink }]} />
           <ColumnChart data={m.expensesBySource} x="day" xFormat={shortDate} format={n} height={200} minTickGap={24} series={[
             { key: 'manual', label: 'Manual', color: VIZ.series1 },
@@ -119,7 +119,7 @@ export function AdminMetrics({ days }: { days: string }) {
           ]} />
         </ChartCard>
         <ChartCard size="md" title="Digest emails" subtitle="Daily digests sent and failed" figure={`${n(failed)} failed of ${n(sent + failed)}`} empty={!sent && !failed}
-          table={{ head: ['Day', 'Sent', 'Failed'], rows: m.digests.map((d) => [shortDate(d.day), d.sent, d.failed]) }}>
+          table={{ head: ['Day', 'Sent', 'Failed'], rows: m.digests.map((d) => ({ key: d.day, cells: [shortDate(d.day), d.sent, d.failed] })) }}>
           <Legend items={[{ label: 'Sent', color: VIZ.good }, { label: 'Failed', color: VIZ.critical }]} />
           <ColumnChart data={m.digests} x="day" xFormat={shortDate} format={n} height={150} xAxis={false} series={[{ key: 'sent', label: 'Sent', color: VIZ.good }]} />
           <div className="flex items-baseline justify-between gap-3 text-[13px]">

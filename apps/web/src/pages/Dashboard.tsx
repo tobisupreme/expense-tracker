@@ -68,9 +68,9 @@ export function Dashboard() {
 }
 
 /** "3 bills are overdue" + a line that says what that means. */
-function Headline({ d }: { d: DashboardT }) {
+function Headline({ d }: Readonly<{ d: DashboardT }>) {
   const date = new Date(`${d.today}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-  const todayLine = d.dueToday.length === 1 ? `${d.dueToday[0].name} is due today.` : d.dueToday.length ? `${d.dueToday.length} bills are due today.` : '';
+  const todayLine = dueTodayLine(d.dueToday);
   let title: string;
   let sub: string;
   if (d.pastDue.length) {
@@ -96,7 +96,7 @@ function Headline({ d }: { d: DashboardT }) {
 }
 
 /** The blue band: overdue bills pulled to the front, then the next ten days. */
-function BillRun({ d }: { d: DashboardT }) {
+function BillRun({ d }: Readonly<{ d: DashboardT }>) {
   const navigate = useNavigate();
   const to = addDays(d.today, BAND_DAYS - 1);
   // Projected occurrences (a weekly bill shows on every day it falls), from the calendar feed.
@@ -105,7 +105,7 @@ function BillRun({ d }: { d: DashboardT }) {
   const due = (date: string) => (events.data ?? []).filter((ev) => ev.type === 'due' && ev.date === date);
 
   return (
-    <section
+    <section // NOSONAR(S6847,S1082): a mouse shortcut; keyboards use the "Open calendar" link and each bill's own link
       aria-label={`Bills in the next ${BAND_DAYS} days`}
       // The whole band opens the calendar, on the day clicked if any; the bill chips inside are their own links to each expense.
       onClick={(e) => {
@@ -130,7 +130,7 @@ function BillRun({ d }: { d: DashboardT }) {
             <li key={date} data-date={date} className="flex w-[92px] shrink-0 flex-col gap-2 lg:w-auto lg:min-w-0 lg:flex-1">
               <div className={`rounded-xl px-2 py-1.5 lg:p-2 ${today ? 'bg-sun text-on-sun' : 'text-on-blue'}`}>
                 <div className={`text-xs font-semibold ${today ? '' : 'text-on-blue-muted'}`}>
-                  {today ? 'Today' : day === 1 ? `${weekday}, ${month}` : weekday}
+                  {dayLabel(today, day, weekday, month)}
                 </div>
                 <div className="display text-[22px] leading-tight lg:text-2xl">{day}</div>
               </div>
@@ -152,7 +152,7 @@ function BillRun({ d }: { d: DashboardT }) {
   );
 }
 
-function Overdue({ items, today }: { items: Expense[]; today: string }) {
+function Overdue({ items, today }: Readonly<{ items: Expense[]; today: string }>) {
   const total = sumByCurrency(items);
   return (
     <>
@@ -269,7 +269,7 @@ function Spent({ d }: Readonly<{ d: DashboardT }>) {
   );
 }
 
-function Committed({ totals }: { totals: DashboardT['totals'] }) {
+function Committed({ totals }: Readonly<{ totals: DashboardT['totals'] }>) {
   return (
     <section aria-labelledby="committed">
       <h2 id="committed" className="display text-xl lg:text-[22px]">Committed every month</h2>
@@ -287,7 +287,7 @@ function Committed({ totals }: { totals: DashboardT['totals'] }) {
   );
 }
 
-function NeedsDate({ items }: { items: Expense[] }) {
+function NeedsDate({ items }: Readonly<{ items: Expense[] }>) {
   return (
     <section aria-labelledby="needs-date" className="self-start rounded-[20px] bg-canvas p-5">
       <h2 id="needs-date" className="text-base font-semibold text-ink">Needs a date</h2>
@@ -299,7 +299,7 @@ function NeedsDate({ items }: { items: Expense[] }) {
   );
 }
 
-function NeedsDateRow({ e }: { e: Expense }) {
+function NeedsDateRow({ e }: Readonly<{ e: Expense }>) {
   const invalidate = useInvalidateMoney();
   const [date, setDate] = useState('');
   return (
@@ -332,3 +332,15 @@ function NeedsDateRow({ e }: { e: Expense }) {
     </li>
   );
 }
+
+function dueTodayLine(dueToday: Expense[]) {
+  if (dueToday.length === 1) return `${dueToday[0].name} is due today.`;
+  return dueToday.length ? `${dueToday.length} bills are due today.` : '';
+}
+
+/** A bill-run day's heading: "Today", the month on its 1st ("Mon, Feb"), else the weekday. */
+function dayLabel(today: boolean, day: number, weekday: string, month: string) {
+  if (today) return 'Today';
+  return day === 1 ? `${weekday}, ${month}` : weekday;
+}
+

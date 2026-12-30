@@ -11,11 +11,11 @@ export function AuthCallback() {
   const { restore } = useAuth();
   const navigate = useNavigate();
   useEffect(() => {
-    restore().then((u) => navigate(u ? '/' : '/login?error=Sign-in%20failed', { replace: true }));
+    void restore().then((user) => navigate(user ? '/' : '/login?error=Sign-in%20failed', { replace: true }));
   }, [restore, navigate]);
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface p-8">
-      <p role="status" className="display text-2xl text-ink">Signing you in…</p>
+      <output className="display block text-2xl text-ink">Signing you in…</output>
     </div>
   );
 }
@@ -40,7 +40,7 @@ export function VerifyEmail() {
 
   return (
     <AuthLayout title="Verify email">
-      {state === 'pending' && <p role="status" className="text-text">Checking your link…</p>}
+      {state === 'pending' && <output className="block text-text">Checking your link…</output>}
       {state === 'ok' && (
         <div className="space-y-7">
           <Alert tone="success">

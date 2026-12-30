@@ -86,7 +86,7 @@ export function summarySentence({
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function StatusBadge({ status }: { status: Expense['status'] }) {
+export function StatusBadge({ status }: Readonly<{ status: Expense['status'] }>) {
   if (status === 'active') return null;
   return <Pill tone="muted">{status === 'paused' ? 'Paused' : 'Cancelled'}</Pill>;
 }
@@ -122,7 +122,7 @@ export const subtitle = (e: Expense, first: 'category' | 'provider' = 'category'
   [first === 'provider' ? e.provider : e.category?.name, lower(scheduleLabel(e))].filter(Boolean).join(', ');
 
 /** "Since Thu 15 Oct", "Today", "Wed 25 Nov", "Paid", "Needs a date" */
-export function DueText({ e, today: todayProp }: { e: Expense; today?: string }) {
+export function DueText({ e, today: todayProp }: Readonly<{ e: Expense; today?: string }>) {
   const userToday = useToday();
   const today = todayProp ?? userToday;
   if (e.settledAt) return <span className="text-muted">Paid {dayDate(e.settledAt.slice(0, 10), today)}</span>;
@@ -153,12 +153,15 @@ export function PayActions({
   compact = false,
   tone = 'page',
   size = 'md',
-}: {
+  onAction,
+}: Readonly<{
   e: Expense;
   compact?: boolean;
+  /** Called when Mark paid or Skip is pressed (e.g. to close the dialog it sits in). */
+  onAction?: () => void;
   tone?: 'page' | 'blue';
   size?: 'md' | 'sm';
-}) {
+}>) {
   const pay = usePay();
   const skip = useSkip();
   const undo = useUndoPayment();
@@ -166,7 +169,8 @@ export function PayActions({
   const [details, setDetails] = useState(false);
   if (!canPay(e)) return null;
 
-  const markPaid = () =>
+  const markPaid = () => {
+    onAction?.();
     pay.mutate(
       { id: e.id },
       {
@@ -175,7 +179,11 @@ export function PayActions({
         onError: (err) => toast({ message: (err as ApiError).message }),
       },
     );
-  const doSkip = () => skip.mutate(e.id, { onSuccess: () => toast({ message: `${e.name} skipped to the next period` }) });
+  };
+  const doSkip = () => {
+    onAction?.();
+    skip.mutate(e.id, { onSuccess: () => toast({ message: `${e.name} skipped to the next period` }) });
+  };
   const pad = size === 'sm' ? 'px-3.5 py-1.5 text-sm' : 'px-[18px] py-2.5 text-[15px]';
 
   return (
@@ -206,7 +214,7 @@ export function PayActions({
   );
 }
 
-function PayDialog({ e, onClose }: { e: Expense; onClose: () => void }) {
+function PayDialog({ e, onClose }: Readonly<{ e: Expense; onClose: () => void }>) {
   const ref = useRef<HTMLDialogElement>(null);
   const { user } = useAuth();
   const pay = usePay();
