@@ -20,7 +20,7 @@ vi.mock('./persist', () => ({
 }));
 
 const { api, ApiError } = await import('./api');
-const { addExpense, addNamed, deleteNamed, discardAllFor, pendingFor, renameNamed, sync, taxonomyView } = await import('./outbox');
+const { addExpense, addNamed, deleteNamed, discardAllFor, pendingFor, renameNamed, sync, syncStatus, taxonomyView } = await import('./outbox');
 const apiMock = vi.mocked(api);
 
 const taxi = { kind: 'one_off', name: 'Taxi', amountMinor: 2_500, currency: 'ngn' } as const;
@@ -56,6 +56,10 @@ describe('outbox', () => {
     await sync(queryClient, 'user-1');
     expect(apiMock).toHaveBeenCalledTimes(1);
     expect(pendingFor('user-1').map((entry) => entry.body.name)).toEqual(['Taxi', 'Gym']);
+    expect(syncStatus()).toEqual({ stalled: true, running: false });
+    apiMock.mockReset().mockImplementation(async (_path, options) => options?.body as never);
+    await sync(queryClient, 'user-1');
+    expect(syncStatus()).toEqual({ stalled: false, running: false });
   });
 
   it('keeps going past one the API rejects, and keeps the rejected one for the user to see', async () => {

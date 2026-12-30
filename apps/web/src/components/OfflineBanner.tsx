@@ -1,7 +1,7 @@
-import { onlineManager } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { useAuth } from "../auth";
-import { discard, useOutbox, type OutboxOp } from "../outbox";
+import { discard, sync, useOutbox, useSyncStatus, type OutboxOp } from "../outbox";
 import { Icon } from "./Icon";
 import { Alert } from "./ui";
 
@@ -21,8 +21,11 @@ export function OfflineBanner() {
   const online = useSyncExternalStore(subscribe, () =>
     onlineManager.isOnline(),
   );
-  const queued = useOutbox(useAuth().user?.id);
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const queued = useOutbox(user?.id);
   const waiting = queued.filter((entry) => !entry.error).length;
+  const { stalled, running } = useSyncStatus();
   return (
     <>
       {!online && (
@@ -32,6 +35,23 @@ export function OfflineBanner() {
             <span className="font-semibold text-ink">You're offline.</span>{" "}
             {offlineNote(waiting)}
           </span>
+        </output>
+      )}
+      {/* Online, but the last send couldn't reach the API: it retries by itself every 30s; this skips the wait. */}
+      {online && stalled && waiting > 0 && (
+        <output className="flex items-center gap-3 rounded-2xl bg-canvas px-4 py-3.5 text-[15px] text-text sm:px-5">
+          <Icon name="repeat" size={20} className="shrink-0 text-muted" />
+          <span className="min-w-0 flex-1">
+            {waiting === 1 ? "1 change is" : `${waiting} changes are`} waiting to sync.
+          </span>
+          <button
+            type="button"
+            className="shrink-0 font-semibold text-blue-text hover:underline disabled:text-muted disabled:no-underline"
+            disabled={running}
+            onClick={() => void sync(queryClient, user!.id)}
+          >
+            {running ? "Syncing…" : "Sync now"}
+          </button>
         </output>
       )}
       {/* The API turned these down (e.g. a category deleted on another device). Kept until discarded. */}

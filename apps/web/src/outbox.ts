@@ -187,10 +187,31 @@ let syncing = false;
 /** The entry being sent right now: it can't be changed in place any more. */
 let sending: string | undefined;
 
+/**
+ * `stalled`: the last send stopped early (offline, or the API unreachable or down) and is waiting for
+ * a retry. `running`: a send is under way. Its own listeners: the outbox's would start another send.
+ */
+let status = { stalled: false, running: false };
+const statusListeners = new Set<() => void>();
+function setStatus(next: Partial<typeof status>) {
+  status = { ...status, ...next };
+  statusListeners.forEach((listener) => listener());
+}
+const subscribeStatus = (listener: () => void) => {
+  statusListeners.add(listener);
+  return () => {
+    statusListeners.delete(listener);
+  };
+};
+export const syncStatus = () => status;
+export const useSyncStatus = () => useSyncExternalStore(subscribeStatus, syncStatus);
+
 /** Sends this user's entries in order. Exported for the test; components use useOutboxSync. */
 export async function sync(queryClient: QueryClient, userId: string) {
   if (syncing) return;
   syncing = true;
+  let stalled = false;
+  setStatus({ running: true });
   try {
     await loaded;
     const next = () => entries.find((entry) => entry.userId === userId && !entry.error);
@@ -201,7 +222,10 @@ export async function sync(queryClient: QueryClient, userId: string) {
         await send(queryClient, entry);
         discard(id);
       } catch (error) {
-        if (tryLater(error)) return; // stop, so later entries still go in the order they were added
+        if (tryLater(error)) {
+          stalled = true;
+          return; // stop, so later entries still go in the order they were added
+        }
         const message = error instanceof ApiError ? error.message : 'Couldn’t save';
         change(entries.map((queued) => (queued.id === id ? { ...queued, error: message } : queued)));
       }
@@ -209,6 +233,7 @@ export async function sync(queryClient: QueryClient, userId: string) {
   } finally {
     syncing = false;
     sending = undefined;
+    setStatus({ stalled, running: false });
   }
 }
 
