@@ -18,7 +18,7 @@ import {
 } from 'shared';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
-import { addExpense } from '../outbox';
+import { addExpense, addNamed } from '../outbox';
 import { Icon } from '../components/Icon';
 import { AmountInput } from '../components/AmountInput';
 import { monthName, perText, plural, summarySentence } from '../components/expense-bits';
@@ -556,15 +556,13 @@ const firstOfNextMonth = (iso: string) => {
  * ponytail: window.prompt for the name; swap for an inline input if it feels too bare. */
 function TaxonomyChips({ kind, legend, value, onChange, error, small = false }: { kind: Taxonomy; legend: string; value: string; onChange: (v: string) => void; error?: string; small?: boolean }) {
   const items = useTaxonomy(kind);
-  const invalidate = useInvalidateMoney();
-  const create = async () => {
+  const { user } = useAuth();
+  // Queued on the device (outbox.ts) and picked at once, offline or not.
+  const create = () => {
     const name = window.prompt(`New ${legend.toLowerCase()}`)?.trim();
     if (!name) return;
     try {
-      const created = await api<{ id: string }>(`/${kind}`, { body: { name } });
-      await items.refetch();
-      await invalidate();
-      onChange(created.id);
+      onChange(addNamed(user!.id, kind, name, items.data).id);
     } catch (err) {
       window.alert((err as ApiError).fields.name ?? (err as ApiError).message);
     }

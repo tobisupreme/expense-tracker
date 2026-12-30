@@ -9,8 +9,8 @@ const subscribe = (onChange: () => void) => onlineManager.subscribe(onChange);
 
 function offlineNote(waiting: number) {
   if (waiting === 0)
-    return "You can still add expenses; they sync when you reconnect. Other changes need a connection.";
-  const count = waiting === 1 ? "1 new expense is" : `${waiting} new expenses are`;
+    return "You can still add expenses, categories and payment methods; they sync when you reconnect. Other changes need a connection.";
+  const count = waiting === 1 ? "1 addition is" : `${waiting} additions are`;
   return `${count} saved on this device and will sync when you reconnect.`;
 }
 
