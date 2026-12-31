@@ -23,6 +23,7 @@ const { api, ApiError } = await import('./api');
 const {
   addExpense,
   addNamed,
+  applyChanges,
   deleteExpense,
   deleteNamed,
   deletePayment,
@@ -33,10 +34,13 @@ const {
   entryName,
   pendingFor,
   pendingRows,
+  payExpense,
   renameNamed,
+  skipExpense,
   sync,
   syncStatus,
   taxonomyView,
+  undoPay,
 } = await import('./outbox');
 const apiMock = vi.mocked(api);
 
@@ -307,6 +311,95 @@ describe('outbox', () => {
       await sync(queryClient, 'user-1');
       expect(apiMock).toHaveBeenCalledWith('/payments/payment-1', { method: 'DELETE' });
       expect(queryClient.getQueryData(['payments'])).toEqual([]);
+    });
+  });
+
+  describe('Mark paid, Skip and Undo', () => {
+    const insurance: Expense = {
+      id: 'insurance',
+      kind: 'recurring',
+      name: 'Insurance',
+      category: { id: 'bills', name: 'Bills' },
+      provider: null,
+      amountMinor: 5_000,
+      currency: 'NGN',
+      paymentMethod: null,
+      autoRenew: false,
+      status: 'active',
+      notes: null,
+      schedule: { unit: 'month', count: 1, anchorDay: 31, endsOn: null },
+      nextDueDate: '2027-01-31',
+      missedPeriods: 0,
+      monthlyEquivalentMinor: 5_000,
+      annualEquivalentMinor: 60_000,
+      settledAt: null,
+      source: 'manual',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    };
+    const none = () => null;
+    const shown = () => {
+      const rows = pendingRows(pendingFor('user-1'), none, none);
+      return { ...rows, expense: applyChanges(insurance, rows.changes.get('insurance') ?? [], none, none) };
+    };
+
+    it('shows a payment at once, moves the bill on once, and sends it with its own id', async () => {
+      const paymentId = payExpense('user-1', insurance, { paidOn: '2027-01-30' });
+      expect(shown().expense.nextDueDate).toBe('2027-02-28');
+      expect(shown().payments).toMatchObject([{ id: paymentId, expenseId: 'insurance', amountMinor: 5_000, currency: 'NGN', forDueDate: '2027-01-31' }]);
+      // The API's copy has already moved on: it isn't moved again.
+      const moved = { ...insurance, nextDueDate: '2027-02-28' };
+      expect(applyChanges(moved, shown().changes.get('insurance')!, none, none).nextDueDate).toBe('2027-02-28');
+      queryClient.setQueryData<Expense[]>(['expenses'], [insurance]);
+      apiMock.mockResolvedValueOnce({ expense: moved, payment: { id: paymentId } } as never);
+      await sync(queryClient, 'user-1');
+      expect(apiMock).toHaveBeenCalledWith('/expenses/insurance/pay', {
+        body: expect.objectContaining({ id: paymentId, paidOn: '2027-01-30', amountMinor: 5_000, forDueDate: '2027-01-31' }),
+      });
+      expect(queryClient.getQueryData(['expenses'])).toEqual([moved]);
+    });
+
+    it('keeps an edit made after Mark paid apart from one made before, so each goes in its order', () => {
+      editExpense('user-1', insurance, { amountMinor: 6_000 });
+      payExpense('user-1', insurance, { paidOn: '2027-01-30' });
+      editExpense('user-1', insurance, { nextDueDate: '2027-03-15' });
+      expect(pendingFor('user-1').map((entry) => entry.op)).toEqual(['update', 'pay', 'update']);
+      expect(shown().expense).toMatchObject({ amountMinor: 6_000, nextDueDate: '2027-03-15' });
+    });
+
+    it('drops a payment still queued on Undo, with the changes made to it since', () => {
+      const paymentId = payExpense('user-1', insurance, { paidOn: '2027-01-30' });
+      editPayment('user-1', { id: paymentId, expenseName: 'Insurance' }, { note: 'Late fee waived' });
+      undoPay('user-1', paymentId, insurance);
+      expect(pendingFor('user-1')).toEqual([]);
+    });
+
+    it('undoes a payment already sent, putting the bill back as the API will', async () => {
+      undoPay('user-1', 'payment-1', insurance);
+      const paid = { ...insurance, nextDueDate: '2027-02-28' };
+      const rows = pendingRows(pendingFor('user-1'), none, none);
+      expect(rows.deleted).toEqual(new Set(['payment-1']));
+      expect(applyChanges(paid, rows.changes.get('insurance')!, none, none).nextDueDate).toBe('2027-01-31');
+      apiMock.mockResolvedValueOnce(undefined as never).mockResolvedValueOnce([insurance] as never);
+      await sync(queryClient, 'user-1');
+      expect(apiMock).toHaveBeenCalledWith('/payments/payment-1?undo=true', { method: 'DELETE' });
+    });
+
+    it('skips the bill on screen', async () => {
+      skipExpense('user-1', insurance);
+      expect(shown().expense.nextDueDate).toBe('2027-02-28');
+      expect(shown().payments).toEqual([]);
+      apiMock.mockResolvedValueOnce({ ...insurance, nextDueDate: '2027-02-28' } as never);
+      await sync(queryClient, 'user-1');
+      expect(apiMock).toHaveBeenCalledWith('/expenses/insurance/skip', { body: { forDueDate: '2027-01-31' } });
+    });
+
+    it('drops an unsynced expense’s Mark paid, and its payment’s changes, when the expense is deleted', () => {
+      const id = addExpense('user-1', gym);
+      const created = { ...insurance, id, nextDueDate: '2027-01-31' };
+      const paymentId = payExpense('user-1', created, { paidOn: '2027-01-30' });
+      deletePayment('user-1', { id: paymentId, expenseName: 'Gym' });
+      deleteExpense('user-1', created);
+      expect(pendingFor('user-1')).toEqual([]);
     });
   });
 });

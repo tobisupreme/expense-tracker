@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   buildDashboard,
   ExpenseListQuery,
@@ -12,13 +12,11 @@ import {
   type DashboardRange,
   type Expense,
   type NamedItem,
-  type PayRequest,
-  type PayResponse,
   type Payment,
 } from 'shared';
 import { api } from './api';
 import { useAuth } from './auth';
-import { editedExpense, pendingRows, taxonomyView, useOutbox } from './outbox';
+import { applyChanges, pendingRows, taxonomyView, useOutbox } from './outbox';
 
 export type Taxonomy = 'categories' | 'payment-methods';
 
@@ -65,8 +63,8 @@ function usePending() {
   const paymentMethods = useTaxonomyView('payment-methods').view;
   const pending = pendingRows(queued, categories.current, paymentMethods.current);
   const edit = (expense: Expense) => {
-    const changes = pending.edits.get(expense.id);
-    return changes ? editedExpense(expense, changes, categories.current, paymentMethods.current) : expense;
+    const changes = pending.changes.get(expense.id);
+    return changes ? applyChanges(expense, changes, categories.current, paymentMethods.current) : expense;
   };
   const fixExpense = (expense: Expense) =>
     categories.changed(expense.category?.id) || paymentMethods.changed(expense.paymentMethod?.id)
@@ -93,7 +91,7 @@ function usePending() {
         .map(edit)
         .map(fixExpense),
     payments: (rows: Payment[]) =>
-      withPending(rows, pending.payments, byExpense)
+      withPendingPayments(rows, pending.payments)
         .filter((payment) => !pending.deleted.has(payment.id) && !pending.deleted.has(payment.expenseId))
         .map(fixPayment),
   };
@@ -105,8 +103,11 @@ const withPending = <Row,>(rows: Row[], pending: Row[], key: (row: Row) => strin
   return [...rows, ...pending.filter((row) => !confirmed.has(key(row)))];
 };
 const byId = (row: { id: string }) => row.id;
-// A pending payment's id is made up; the expense it pays is what the API's copy shares with it.
-const byExpense = (payment: Payment) => payment.expenseId;
+/** Mark paid's payment keeps its own id; a paid one-off's (`pending-<expense id>`) is made by the API, so it's matched by its expense. */
+const withPendingPayments = (rows: Payment[], pending: Payment[]) => {
+  const confirmed = new Set(rows.flatMap((row) => [row.id, `pending-${row.expenseId}`]));
+  return [...rows, ...pending.filter((row) => !confirmed.has(row.id))];
+};
 
 /** The cached list may be days old: missed periods are counted again for today. */
 const asOf = (expenses: Expense[], today: string) =>
@@ -203,30 +204,4 @@ export function useCalendarEvents(window: { from: string; to: string } | null) {
 export function useInvalidateMoney() {
   const qc = useQueryClient();
   return () => Promise.all(['expenses', 'payments', 'analytics'].map((key) => qc.invalidateQueries({ queryKey: [key] })));
-}
-
-export function usePay() {
-  const invalidate = useInvalidateMoney();
-  return useMutation({
-    mutationFn: ({ id, body = {} }: { id: string; body?: PayRequest }) =>
-      api<PayResponse>(`/expenses/${id}/pay`, { body }),
-    onSuccess: invalidate,
-  });
-}
-
-export function useSkip() {
-  const invalidate = useInvalidateMoney();
-  return useMutation({
-    mutationFn: (id: string) => api<Expense>(`/expenses/${id}/skip`, { method: 'POST' }),
-    onSuccess: invalidate,
-  });
-}
-
-/** Undo a Mark paid: deletes the payment and (if nothing moved since) restores the due date. */
-export function useUndoPayment() {
-  const invalidate = useInvalidateMoney();
-  return useMutation({
-    mutationFn: (paymentId: string) => api(`/payments/${paymentId}?undo=true`, { method: 'DELETE' }),
-    onSuccess: invalidate,
-  });
 }

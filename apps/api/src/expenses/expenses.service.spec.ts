@@ -31,8 +31,8 @@ const row = (extra: Partial<ExpenseRow>): ExpenseRow => ({
   ...extra,
 });
 
-/** Just enough Prisma for update(): returns `existing`, records the data written. */
-function serviceWith(existing: ExpenseRow) {
+/** Just enough Prisma for update(): returns `existing`, records the data written. `paid`: a payment already recorded. */
+function serviceWith(existing: ExpenseRow, paid: Record<string, unknown> | null = null) {
   const writes: Record<string, unknown>[] = [];
   const prisma = {
     expense: {
@@ -48,6 +48,7 @@ function serviceWith(existing: ExpenseRow) {
       },
     },
     payment: {
+      findUnique: async () => paid && { note: null, createdAt: new Date(), expense: { name: existing.name, category: null }, ...paid },
       create: async ({ data }: { data: Record<string, unknown> }) => ({
         id: 'payment-1',
         note: null,
@@ -180,5 +181,58 @@ describe('a recurring expense with an end date', () => {
   it('refuses a due date after the end', async () => {
     const { service } = serviceWith(lastDue);
     await expect(service.update('user-1', 'expense-1', { nextDueDate: '2027-02-15' })).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('Mark paid and Skip sent again', () => {
+  const paymentId = '6f1c1a3e-0b7a-4f7e-9a51-2b8c3d4e5f60';
+  const recorded = {
+    id: paymentId,
+    userId: 'user-1',
+    expenseId: 'expense-1',
+    paidOn: new Date('2027-01-15T00:00:00Z'),
+    amountMinor: 5_000n,
+    currency: 'NGN',
+    forDueDate: new Date('2027-01-15T00:00:00Z'),
+  };
+
+  it('returns the payment a first attempt made instead of paying the next bill', async () => {
+    const { service, writes } = serviceWith(row({ nextDueDate: new Date('2027-07-15T00:00:00Z') }), recorded);
+    const { payment } = await service.pay('user-1', 'expense-1', { id: paymentId, forDueDate: '2027-01-15', note: null });
+    expect(payment.id).toBe(paymentId);
+    expect(writes).toEqual([]);
+  });
+
+  it('refuses a payment id that belongs to another expense', async () => {
+    const { service } = serviceWith(row({}), { ...recorded, expenseId: 'expense-2' });
+    await expect(service.pay('user-1', 'expense-1', { id: paymentId, note: null })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('records the payment under the id it was given', async () => {
+    const { service } = serviceWith(row({}));
+    const { payment } = await service.pay('user-1', 'expense-1', { id: paymentId, forDueDate: '2027-01-15', note: null });
+    expect(payment.id).toBe(paymentId);
+  });
+
+  it('refuses to pay a bill that is no longer the one due', async () => {
+    const { service, writes } = serviceWith(row({ nextDueDate: new Date('2027-07-15T00:00:00Z') }));
+    await expect(service.pay('user-1', 'expense-1', { id: paymentId, forDueDate: '2027-01-15', note: null })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(writes).toEqual([]);
+  });
+
+  it('counts a skip already past its bill as done', async () => {
+    const { service, writes } = serviceWith(row({ nextDueDate: new Date('2027-07-15T00:00:00Z') }));
+    expect((await service.skip('user-1', 'expense-1', { forDueDate: '2027-01-15' })).nextDueDate).toBe('2027-07-15');
+    const finished = serviceWith(row({ endsOn: new Date('2027-01-15T00:00:00Z'), settledAt: new Date('2027-01-15T09:00:00Z') }));
+    await finished.service.skip('user-1', 'expense-1', { forDueDate: '2027-01-15' });
+    expect([...writes, ...finished.writes]).toEqual([]);
+  });
+
+  it('skips the bill it names', async () => {
+    const { service, writes } = serviceWith(row({}));
+    await service.skip('user-1', 'expense-1', { forDueDate: '2027-01-15' });
+    expect(writes).toEqual([{ nextDueDate: new Date('2027-07-15T00:00:00Z') }]);
   });
 });

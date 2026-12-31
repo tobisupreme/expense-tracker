@@ -3,8 +3,7 @@ import { addDays, describeSchedule, parseAmount, toDecimalString, todayIn, type 
 import { ApiError } from '../api';
 import { useAuth } from '../auth';
 import { longDate, money } from '../format';
-import { useOutbox } from '../outbox';
-import { usePay, useSkip, useUndoPayment } from '../queries';
+import { payExpense, skipExpense, undoPay, useOutbox } from '../outbox';
 import { useToast } from './Toast';
 import { Alert, Button, Field, Pill, type PillTone } from './ui';
 
@@ -162,42 +161,37 @@ export function PayActions({
   tone?: 'page' | 'blue';
   size?: 'md' | 'sm';
 }>) {
-  const pay = usePay();
-  const skip = useSkip();
-  const undo = useUndoPayment();
+  const { user } = useAuth();
+  const today = useToday();
   const toast = useToast();
   const [details, setDetails] = useState(false);
   if (!canPay(e)) return null;
 
+  // Queued on the device and shown at once; they sync in the background, offline or not.
   const markPaid = () => {
     onAction?.();
-    pay.mutate(
-      { id: e.id },
-      {
-        onSuccess: ({ payment }) =>
-          toast({ message: `${e.name} marked paid`, action: { label: 'Undo', run: () => undo.mutate(payment.id) } }),
-        onError: (err) => toast({ message: (err as ApiError).message }),
-      },
-    );
+    const paymentId = payExpense(user!.id, e, { paidOn: today });
+    toast({ message: `${e.name} marked paid`, action: { label: 'Undo', run: () => undoPay(user!.id, paymentId, e) } });
   };
   const doSkip = () => {
     onAction?.();
-    skip.mutate(e.id, { onSuccess: () => toast({ message: `${e.name} skipped to the next period` }) });
+    skipExpense(user!.id, e);
+    toast({ message: `${e.name} skipped to the next period` });
   };
   const pad = size === 'sm' ? 'px-3.5 py-1.5 text-sm' : 'px-[18px] py-2.5 text-[15px]';
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="dark" size={size} onClick={markPaid} disabled={pay.isPending}>
+      <Button variant="dark" size={size} onClick={markPaid}>
         Mark paid
       </Button>
       {e.kind === 'recurring' &&
         (tone === 'blue' ? (
-          <button className={`${onBlueSkip} ${pad}`} disabled={skip.isPending} onClick={doSkip}>
+          <button className={`${onBlueSkip} ${pad}`} onClick={doSkip}>
             Skip
           </button>
         ) : (
-          <Button variant="secondary" size={size} disabled={skip.isPending} onClick={doSkip}>
+          <Button variant="secondary" size={size} onClick={doSkip}>
             Skip
           </Button>
         ))}
@@ -217,7 +211,6 @@ export function PayActions({
 function PayDialog({ e, onClose }: Readonly<{ e: Expense; onClose: () => void }>) {
   const ref = useRef<HTMLDialogElement>(null);
   const { user } = useAuth();
-  const pay = usePay();
   const toast = useToast();
   const [paidOn, setPaidOn] = useState(todayIn(user!.timezone));
   const [amount, setAmount] = useState(toDecimalString(e.amountMinor, e.currency));
@@ -230,16 +223,14 @@ function PayDialog({ e, onClose }: Readonly<{ e: Expense; onClose: () => void }>
     ev.preventDefault();
     const amountMinor = parseAmount(amount, e.currency);
     if (!amountMinor) return setError('Enter a valid amount');
-    pay.mutate(
-      { id: e.id, body: { paidOn, amountMinor, note: note || undefined } },
-      {
-        onSuccess: () => {
-          toast({ message: `${e.name} marked paid` });
-          onClose();
-        },
-        onError: (err) => setError((err as ApiError).message),
-      },
-    );
+    try {
+      payExpense(user!.id, e, { paidOn, amountMinor, note: note || null });
+      toast({ message: `${e.name} marked paid` });
+      onClose();
+    } catch (err) {
+      const apiError = err as ApiError;
+      setError(Object.values(apiError.fields ?? {})[0] ?? apiError.message);
+    }
   };
 
   return (
@@ -261,7 +252,7 @@ function PayDialog({ e, onClose }: Readonly<{ e: Expense; onClose: () => void }>
         <Field label="Note (optional)" value={note} onChange={(ev) => setNote(ev.target.value)} />
         <div className="flex justify-end gap-2 pt-1">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="dark" disabled={pay.isPending}>Record payment</Button>
+          <Button type="submit" variant="dark">Record payment</Button>
         </div>
       </form>
     </dialog>
