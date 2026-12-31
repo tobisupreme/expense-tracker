@@ -1,20 +1,18 @@
 import { Link, useNavigate, useParams } from 'react-router';
 import { nextDue, type Expense } from 'shared';
-import { api } from '../api';
 import { useAuth } from '../auth';
-import { editExpense } from '../outbox';
+import { deleteExpense, editExpense } from '../outbox';
 import { canPay, dayDate, daysBetween, PayActions, plural, scheduleLabel, StatusPill, sumByCurrency, useToday } from '../components/expense-bits';
 import { Icon } from '../components/Icon';
 import { PaymentRows } from '../components/PaymentRows';
 import { Button, buttonClass } from '../components/ui';
 import { longDate, money } from '../format';
-import { useExpense, useInvalidateMoney, usePayments } from '../queries';
+import { useExpense, usePayments } from '../queries';
 
 export function ExpenseDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const invalidate = useInvalidateMoney();
   const today = useToday();
   const expense = useExpense(id);
   const payments = usePayments({ expenseId: id });
@@ -30,10 +28,9 @@ export function ExpenseDetail() {
   const e = expense.data;
 
   const setStatus = (status: 'active' | 'cancelled') => editExpense(user!.id, e, { status });
-  const remove = async () => {
+  const remove = () => {
     if (!window.confirm(`Delete ${e.name} and its payment history permanently? Cancelling keeps the history.`)) return;
-    await api(`/expenses/${e.id}`, { method: 'DELETE' });
-    await invalidate();
+    deleteExpense(user!.id, e);
     navigate('/expenses');
   };
 

@@ -7,6 +7,7 @@ import {
   ExpenseUpdate,
   monthlyEquivalent,
   NamedItemRequest,
+  PaymentUpdate,
   type Expense,
   type NamedItem,
   type Payment,
@@ -16,8 +17,8 @@ import { indexedDbStorage } from './persist';
 import type { Taxonomy } from './queries';
 
 /*
- * Changes made on this device that the API hasn't confirmed yet: new and edited expenses, and new,
- * renamed or deleted categories and payment methods. They all go through here, online or not, so none waits on
+ * Changes made on this device that the API hasn't confirmed yet: new, edited and deleted expenses,
+ * edited and deleted payments, and new, renamed or deleted categories and payment methods. They all go through here, online or not, so none waits on
  * the network. They're sent in the order they were made, so a category added offline reaches the API
  * before the expense that uses it. Screens show them as already done (queries.ts).
  *
@@ -41,7 +42,13 @@ export type ExpenseCreateEntry = Queued & { kind: 'expenses'; op: 'create'; body
 export type ExpenseChanges = ReturnType<typeof ExpenseUpdate.parse>;
 /** An edit to `targetId`. `name` is the expense's, for the banner (the body has one only when it's renamed). */
 export type ExpenseUpdateEntry = Queued & { kind: 'expenses'; op: 'update'; targetId: string; name: string; body: ExpenseChanges };
-export type ExpenseEntry = ExpenseCreateEntry | ExpenseUpdateEntry;
+export type ExpenseDeleteEntry = Queued & { kind: 'expenses'; op: 'delete'; targetId: string; name: string };
+export type ExpenseEntry = ExpenseCreateEntry | ExpenseUpdateEntry | ExpenseDeleteEntry;
+export type PaymentChanges = ReturnType<typeof PaymentUpdate.parse>;
+/** A change to the payment `targetId`. `name` is its expense's, for the banner. */
+export type PaymentEntry =
+  | (Queued & { kind: 'payments'; op: 'update'; targetId: string; name: string; body: PaymentChanges })
+  | (Queued & { kind: 'payments'; op: 'delete'; targetId: string; name: string });
 /** For a create, `id` is the item's own; renames and deletes name theirs in `targetId`. `body.name` is always its name. */
 type NamedBase = Queued & { kind: Taxonomy; body: { name: string } };
 export type NamedEntry =
@@ -49,10 +56,10 @@ export type NamedEntry =
   | (NamedBase & { op: 'rename'; targetId: string })
   /** `moveTo`: the category its expenses move to ("Other", as the API picks it); none: they're left without one. */
   | (NamedBase & { op: 'delete'; targetId: string; moveTo?: string });
-export type OutboxEntry = ExpenseEntry | NamedEntry;
+export type OutboxEntry = ExpenseEntry | PaymentEntry | NamedEntry;
 export type OutboxOp = OutboxEntry['op'];
 /** What the banner calls it. */
-export const entryName = (entry: OutboxEntry) => (entry.op === 'update' ? entry.name : entry.body.name);
+export const entryName = (entry: OutboxEntry) => ('name' in entry ? entry.name : entry.body.name);
 
 const STORAGE_KEY = 'outbox';
 let entries: OutboxEntry[] = [];
@@ -134,8 +141,8 @@ export function editExpense(userId: string, expense: Pick<Expense, 'id' | 'name'
   const parsed = ExpenseUpdate.safeParse(input);
   if (!parsed.success) throw invalid(parsed.error);
   const changes = parsed.data;
-  const earlier = entries.find((entry) => entry.op === 'update' && entry.targetId === expense.id && entry.id !== sending);
-  if (earlier?.op === 'update') {
+  const earlier = entries.find((entry) => isExpenseEdit(entry, expense.id) && entry.id !== sending);
+  if (earlier?.kind === 'expenses' && earlier.op === 'update') {
     const body = { ...earlier.body, ...changes };
     if (body.kind === 'one_off') delete body.schedule; // the API refuses a schedule on a one-off
     return requeue({ ...earlier, body, name: changes.name ?? earlier.name, error: undefined });
@@ -151,6 +158,41 @@ export function editExpense(userId: string, expense: Pick<Expense, 'id' | 'name'
 }
 
 const requeue = (entry: OutboxEntry) => change([...entries.filter((queued) => queued.id !== entry.id), entry]);
+const targetOf = (entry: OutboxEntry) => ('targetId' in entry ? entry.targetId : undefined);
+const isExpenseEdit = (entry: OutboxEntry, id: string) => entry.kind === 'expenses' && entry.op === 'update' && entry.targetId === id;
+
+/**
+ * Queues an expense's delete (its payments go with it), dropping its queued edits. One that hasn't
+ * synced just has its queued create dropped, with everything queued against it.
+ */
+export function deleteExpense(userId: string, expense: Pick<Expense, 'id' | 'name'>) {
+  if (unsentCreate(expense.id)) {
+    change(entries.filter((entry) => entry.id !== expense.id && targetOf(entry) !== expense.id));
+  } else {
+    change(entries.filter((entry) => !isExpenseEdit(entry, expense.id)));
+    queue({ id: newId(), userId, kind: 'expenses', op: 'delete', targetId: expense.id, name: expense.name });
+  }
+}
+
+/** Queues an edit to a payment, checked against the API's schema first. A second one merges into the first. */
+export function editPayment(userId: string, payment: Pick<Payment, 'id' | 'expenseName'>, input: PaymentUpdate) {
+  const parsed = PaymentUpdate.safeParse(input);
+  if (!parsed.success) throw invalid(parsed.error);
+  const changes = parsed.data;
+  const earlier = entries.find((entry) => entry.kind === 'payments' && entry.op === 'update' && entry.targetId === payment.id && entry.id !== sending);
+  if (earlier?.kind === 'payments' && earlier.op === 'update') {
+    // In place: nothing it sends depends on what's queued after it.
+    change(entries.map((entry) => (entry === earlier ? { ...earlier, body: { ...earlier.body, ...changes }, error: undefined } : entry)));
+  } else {
+    queue({ id: newId(), userId, kind: 'payments', op: 'update', targetId: payment.id, name: payment.expenseName, body: changes });
+  }
+}
+
+/** Queues a payment's delete (the due date stays where it is), dropping its queued edits. */
+export function deletePayment(userId: string, payment: Pick<Payment, 'id' | 'expenseName'>) {
+  change(entries.filter((entry) => !(entry.kind === 'payments' && entry.targetId === payment.id)));
+  queue({ id: newId(), userId, kind: 'payments', op: 'delete', targetId: payment.id, name: payment.expenseName });
+}
 
 const sameName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
 export const byName = (items: NamedItem[]) => [...items].sort((one, other) => one.name.localeCompare(other.name));
@@ -217,6 +259,7 @@ function remapId(kind: Taxonomy, from: string, to: string | undefined) {
   const swap = (id: string | undefined) => (id === from ? to : id);
   change(
     entries.map((entry) => {
+      if (entry.kind === 'payments' || (entry.kind === 'expenses' && entry.op === 'delete')) return entry;
       if (entry.kind === 'expenses') {
         return entry.body[field] === from ? ({ ...entry, body: { ...entry.body, [field]: to ?? null } } as ExpenseEntry) : entry;
       }
@@ -285,7 +328,11 @@ export async function sync(queryClient: QueryClient, userId: string) {
 }
 
 function send(queryClient: QueryClient, entry: OutboxEntry) {
-  if (entry.kind === 'expenses') return entry.op === 'create' ? sendExpense(queryClient, entry) : sendEdit(queryClient, entry);
+  if (entry.kind === 'payments') return sendPayment(queryClient, entry);
+  if (entry.kind === 'expenses') {
+    if (entry.op === 'create') return sendExpense(queryClient, entry);
+    return entry.op === 'update' ? sendEdit(queryClient, entry) : sendExpenseDelete(queryClient, entry);
+  }
   if (entry.op === 'create') return sendNamed(queryClient, entry);
   return sendChange(queryClient, entry);
 }
@@ -310,6 +357,31 @@ async function sendEdit(queryClient: QueryClient, { targetId, body }: ExpenseUpd
   void queryClient.invalidateQueries({ queryKey: ['analytics'] });
 }
 
+/** Already gone (deleted on another device) counts as done. Its payments go with it. */
+async function sendExpenseDelete(queryClient: QueryClient, { targetId }: ExpenseDeleteEntry) {
+  await api(`/expenses/${targetId}`, { method: 'DELETE' }).catch(goneIsDone);
+  queryClient.setQueryData<Expense[]>(['expenses'], (list) => list?.filter((expense) => expense.id !== targetId));
+  queryClient.setQueryData<Payment[]>(['payments'], (list) => list?.filter((payment) => payment.expenseId !== targetId));
+  void queryClient.invalidateQueries({ queryKey: ['analytics'] });
+}
+
+/** An edit (safe to send twice: it sets fields; gone is a refusal) or a delete (gone counts as done). */
+async function sendPayment(queryClient: QueryClient, entry: PaymentEntry) {
+  const path = `/payments/${entry.targetId}`;
+  if (entry.op === 'update') {
+    const saved = await api<Payment>(path, { method: 'PATCH', body: entry.body });
+    queryClient.setQueryData<Payment[]>(['payments'], (list) => list?.map((payment) => (payment.id === saved.id ? saved : payment)));
+  } else {
+    await api(path, { method: 'DELETE' }).catch(goneIsDone);
+    queryClient.setQueryData<Payment[]>(['payments'], (list) => list?.filter((payment) => payment.id !== entry.targetId));
+  }
+  void queryClient.invalidateQueries({ queryKey: ['analytics'] });
+}
+
+function goneIsDone(error: unknown) {
+  if (!(error instanceof ApiError && error.status === 404)) throw error;
+}
+
 async function sendNamed(queryClient: QueryClient, { id, kind, body }: NamedEntry) {
   let saved: NamedItem;
   try {
@@ -329,11 +401,7 @@ async function sendNamed(queryClient: QueryClient, { id, kind, body }: NamedEntr
 /** A rename or delete. Already gone (deleted on another device) counts as done. */
 async function sendChange(queryClient: QueryClient, entry: Extract<NamedEntry, { targetId: string }>) {
   const path = `/${entry.kind}/${entry.targetId}`;
-  try {
-    await (entry.op === 'rename' ? api(path, { method: 'PATCH', body: entry.body }) : api(path, { method: 'DELETE' }));
-  } catch (error) {
-    if (!(error instanceof ApiError && error.status === 404)) throw error;
-  }
+  await (entry.op === 'rename' ? api(path, { method: 'PATCH', body: entry.body }) : api(path, { method: 'DELETE' })).catch(goneIsDone);
   // Expenses and payments carry its name: fetch them before the local change goes, so nothing flickers.
   await Promise.all([entry.kind, 'expenses', 'payments'].map((key) => queryClient.refetchQueries({ queryKey: [key] })));
   void queryClient.invalidateQueries({ queryKey: ['analytics'] });
@@ -471,15 +539,23 @@ export function editedExpense(expense: Expense, changes: ExpenseChanges, categor
 
 /**
  * The expense (and, for a paid one-off, the payment) each create will become, built the way the API
- * builds them, so screens show it before it syncs; and each expense's queued edits (`edits`, applied
- * with editedExpense). Missed periods are counted on read (queries.ts).
+ * builds them, so screens show it before it syncs; each expense's queued edits (`edits`, applied
+ * with editedExpense) and each payment's (`paymentEdits`); and the expenses and payments queued for
+ * deletion (`deleted`). Missed periods are counted on read (queries.ts).
  */
 export function pendingRows(queued: OutboxEntry[], category: Lookup, paymentMethod: Lookup) {
   const expenses: Expense[] = [];
   const payments: Payment[] = [];
   const edits = new Map<string, ExpenseChanges>();
+  /** Expense and payment ids queued for deletion. */
+  const deleted = new Set<string>();
+  const paymentEdits = new Map<string, PaymentChanges>();
   for (const entry of queued) {
-    if (entry.kind !== 'expenses') continue;
+    if (entry.op === 'delete' && entry.kind !== 'categories' && entry.kind !== 'payment-methods') deleted.add(entry.targetId);
+    if (entry.kind === 'payments' && entry.op === 'update') {
+      paymentEdits.set(entry.targetId, { ...paymentEdits.get(entry.targetId), ...entry.body });
+    }
+    if (entry.kind !== 'expenses' || entry.op === 'delete') continue;
     if (entry.op === 'update') {
       // editExpense merges them; one may be sending while another waits.
       edits.set(entry.targetId, { ...edits.get(entry.targetId), ...entry.body });
@@ -503,5 +579,5 @@ export function pendingRows(queued: OutboxEntry[], category: Lookup, paymentMeth
       });
     }
   }
-  return { expenses, payments, edits };
+  return { expenses, payments, edits, deleted, paymentEdits };
 }

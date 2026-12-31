@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { parseAmount, toDecimalString, type Payment } from 'shared';
-import { api, ApiError } from '../api';
+import { ApiError } from '../api';
+import { useAuth } from '../auth';
 import { longDate, money } from '../format';
-import { useInvalidateMoney } from '../queries';
+import { deletePayment, editPayment } from '../outbox';
 import { dayDate } from './expense-bits';
 import { Button } from './ui';
 
@@ -14,7 +15,7 @@ type Draft = { id: string; paidOn: string; amount: string; note: string; error: 
  * `showExpense` adds the expense and category columns (the all-payments page); `today` switches dates to "Tue 17 Nov".
  */
 export function PaymentRows({ payments, showExpense = false, today }: { payments: Payment[]; showExpense?: boolean; today?: string }) {
-  const invalidate = useInvalidateMoney();
+  const { user } = useAuth();
   const [draft, setDraft] = useState<Draft | null>(null);
   if (!payments.length) return <p className="border-t border-line py-4 text-[15px] text-muted">No payments recorded yet.</p>;
 
@@ -24,22 +25,22 @@ export function PaymentRows({ payments, showExpense = false, today }: { payments
     setDraft({ id: p.id, paidOn: p.paidOn, amount: toDecimalString(p.amountMinor, p.currency), note: p.note ?? '', error: null });
   const change = (patch: Partial<Draft>) => setDraft((d) => d && { ...d, ...patch });
 
-  const save = async (p: Payment) => {
+  // Queued on the device and shown at once; they sync in the background, offline or not.
+  const save = (p: Payment) => {
     if (!draft) return;
     const amountMinor = parseAmount(draft.amount, p.currency);
     if (!amountMinor) return change({ error: 'Invalid amount' });
     try {
-      await api(`/payments/${p.id}`, { method: 'PATCH', body: { paidOn: draft.paidOn, amountMinor, note: draft.note || null } });
-      await invalidate();
+      editPayment(user!.id, p, { paidOn: draft.paidOn, amountMinor, note: draft.note || null });
       setDraft(null);
     } catch (err) {
-      change({ error: (err as ApiError).message });
+      const error = err as ApiError;
+      change({ error: Object.values(error.fields ?? {})[0] ?? error.message });
     }
   };
-  const remove = async (p: Payment) => {
+  const remove = (p: Payment) => {
     if (!window.confirm('Delete this payment? The due date stays where it is.')) return;
-    await api(`/payments/${p.id}`, { method: 'DELETE' });
-    await invalidate();
+    deletePayment(user!.id, p);
   };
 
   const input = 'h-9 w-full min-w-0 rounded-[10px] border border-line bg-raised px-3 text-sm text-ink';
@@ -58,22 +59,26 @@ export function PaymentRows({ payments, showExpense = false, today }: { payments
         </>
       ),
     };
-  const actions = (p: Payment) => (
-    <>
-      <Button variant="ghost" size="sm" onClick={() => edit(p)} aria-label={`Edit payment of ${money(p.amountMinor, p.currency)} on ${longDate(p.paidOn)}`}>
-        Edit
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="text-danger-text! hover:bg-danger-soft!"
-        onClick={() => remove(p)}
-        aria-label={`Delete payment of ${money(p.amountMinor, p.currency)} on ${longDate(p.paidOn)}`}
-      >
-        Delete
-      </Button>
-    </>
-  );
+  // A paid one-off's payment is made by the API when the expense syncs: it can't be changed before then.
+  const actions = (p: Payment) => {
+    if (p.id.startsWith('pending-')) return <span className="px-3 text-sm text-muted">Syncing…</span>;
+    return (
+      <>
+        <Button variant="ghost" size="sm" onClick={() => edit(p)} aria-label={`Edit payment of ${money(p.amountMinor, p.currency)} on ${longDate(p.paidOn)}`}>
+          Edit
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-danger-text! hover:bg-danger-soft!"
+          onClick={() => remove(p)}
+          aria-label={`Delete payment of ${money(p.amountMinor, p.currency)} on ${longDate(p.paidOn)}`}
+        >
+          Delete
+        </Button>
+      </>
+    );
+  };
   const expenseLink = (p: Payment, cls: string) => (
     <Link to={`/expenses/${p.expenseId}`} className={`font-semibold text-ink hover:underline ${cls}`}>{p.expenseName}</Link>
   );
