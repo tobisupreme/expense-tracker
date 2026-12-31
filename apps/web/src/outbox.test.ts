@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Expense, NamedItem } from 'shared';
+import type { Expense, NamedItem, Payment } from 'shared';
 
 vi.mock('./api', () => {
   class ApiError extends Error {
@@ -20,8 +20,24 @@ vi.mock('./persist', () => ({
 }));
 
 const { api, ApiError } = await import('./api');
-const { addExpense, addNamed, deleteNamed, discardAllFor, editedExpense, editExpense, pendingFor, renameNamed, sync, syncStatus, taxonomyView } =
-  await import('./outbox');
+const {
+  addExpense,
+  addNamed,
+  deleteExpense,
+  deleteNamed,
+  deletePayment,
+  discardAllFor,
+  editedExpense,
+  editExpense,
+  editPayment,
+  entryName,
+  pendingFor,
+  pendingRows,
+  renameNamed,
+  sync,
+  syncStatus,
+  taxonomyView,
+} = await import('./outbox');
 const apiMock = vi.mocked(api);
 
 const taxi = { kind: 'one_off', name: 'Taxi', amountMinor: 2_500, currency: 'ngn' } as const;
@@ -56,7 +72,7 @@ describe('outbox', () => {
     apiMock.mockRejectedValue(new TypeError('Failed to fetch'));
     await sync(queryClient, 'user-1');
     expect(apiMock).toHaveBeenCalledTimes(1);
-    expect(pendingFor('user-1').map((entry) => entry.body.name)).toEqual(['Taxi', 'Gym']);
+    expect(pendingFor('user-1').map(entryName)).toEqual(['Taxi', 'Gym']);
     expect(syncStatus()).toEqual({ stalled: true, running: false });
     apiMock.mockReset().mockImplementation(async (_path, options) => options?.body as never);
     await sync(queryClient, 'user-1');
@@ -70,7 +86,7 @@ describe('outbox', () => {
       .mockRejectedValueOnce(new ApiError(400, 'Category not found'))
       .mockImplementationOnce(async (_path, options) => options?.body as never);
     await sync(queryClient, 'user-1');
-    expect(pendingFor('user-1').map((entry) => [entry.body.name, entry.error])).toEqual([['Taxi', 'Category not found']]);
+    expect(pendingFor('user-1').map((entry) => [entryName(entry), entry.error])).toEqual([['Taxi', 'Category not found']]);
   });
 
   it('never sends another user’s entries', async () => {
@@ -158,7 +174,7 @@ describe('outbox', () => {
       expect(pendingFor('user-1')[0]).toMatchObject({ id: food.id, op: 'create', body: { name: 'Groceries' } });
       deleteNamed('user-1', 'categories', { ...food, name: 'Groceries' }, [rent, other, food]);
       expect(pendingFor('user-1').map((entry) => entry.op)).toEqual(['create']);
-      expect(pendingFor('user-1')[0].body).toMatchObject({ name: 'Taxi', categoryId: 'other' });
+      expect(pendingFor('user-1')[0]).toMatchObject({ body: { name: 'Taxi', categoryId: 'other' } });
     });
   });
 
@@ -242,6 +258,55 @@ describe('outbox', () => {
         settledAt: null,
         nextDueDate: '2027-02-28',
       });
+    });
+  });
+
+  describe('deleting expenses and changing payments', () => {
+    const gymRow = { id: 'gym', name: 'Gym' } as Expense;
+    const gymPayment = { id: 'payment-1', expenseId: 'gym', expenseName: 'Gym', amountMinor: 9_000, note: null } as Payment;
+    const none = () => null;
+
+    it('drops an expense’s queued edits, sends the delete, and counts one already gone as done', async () => {
+      queryClient.setQueryData<Expense[]>(['expenses'], [gymRow]);
+      queryClient.setQueryData<Payment[]>(['payments'], [gymPayment]);
+      editExpense('user-1', gymRow, { amountMinor: 12_000 });
+      deleteExpense('user-1', gymRow);
+      expect(pendingFor('user-1')).toMatchObject([{ op: 'delete', targetId: 'gym' }]);
+      expect(pendingRows(pendingFor('user-1'), none, none).deleted).toEqual(new Set(['gym']));
+      apiMock.mockRejectedValueOnce(new ApiError(404, 'Expense not found'));
+      await sync(queryClient, 'user-1');
+      expect(apiMock).toHaveBeenCalledWith('/expenses/gym', { method: 'DELETE' });
+      expect(queryClient.getQueryData(['expenses'])).toEqual([]);
+      expect(queryClient.getQueryData(['payments'])).toEqual([]);
+      expect(pendingFor('user-1')).toEqual([]);
+    });
+
+    it('drops an unsynced expense’s queued create, and everything queued against it, instead of sending a delete', () => {
+      const id = addExpense('user-1', gym);
+      editExpense('user-1', { id, name: 'Gym' }, { kind: 'one_off' });
+      deleteExpense('user-1', { id, name: 'Gym' });
+      expect(pendingFor('user-1')).toEqual([]);
+    });
+
+    it('merges edits to a payment, shows them at once, and keeps one the API refuses', async () => {
+      editPayment('user-1', gymPayment, { amountMinor: 8_000 });
+      editPayment('user-1', gymPayment, { note: 'Cash' });
+      expect(pendingRows(pendingFor('user-1'), none, none).paymentEdits.get('payment-1')).toEqual({ amountMinor: 8_000, note: 'Cash' });
+      apiMock.mockRejectedValueOnce(new ApiError(404, 'Payment not found'));
+      await sync(queryClient, 'user-1');
+      expect(apiMock).toHaveBeenCalledWith('/payments/payment-1', { method: 'PATCH', body: { amountMinor: 8_000, note: 'Cash' } });
+      expect(pendingFor('user-1')).toMatchObject([{ kind: 'payments', op: 'update', error: 'Payment not found' }]);
+    });
+
+    it('drops a payment’s queued edits when it’s deleted', async () => {
+      queryClient.setQueryData<Payment[]>(['payments'], [gymPayment]);
+      editPayment('user-1', gymPayment, { amountMinor: 8_000, note: null });
+      deletePayment('user-1', gymPayment);
+      expect(pendingFor('user-1')).toMatchObject([{ kind: 'payments', op: 'delete', targetId: 'payment-1' }]);
+      apiMock.mockResolvedValueOnce(undefined as never);
+      await sync(queryClient, 'user-1');
+      expect(apiMock).toHaveBeenCalledWith('/payments/payment-1', { method: 'DELETE' });
+      expect(queryClient.getQueryData(['payments'])).toEqual([]);
     });
   });
 });

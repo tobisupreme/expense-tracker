@@ -77,7 +77,9 @@ function usePending() {
         }
       : expense;
   // Payments carry their expense's name and category.
-  const fixPayment = (payment: Payment) => {
+  const fixPayment = (confirmed: Payment) => {
+    const edited = pending.paymentEdits.get(confirmed.id);
+    const payment = edited ? { ...confirmed, ...edited } : confirmed;
     const changes = pending.edits.get(payment.expenseId);
     const expenseName = changes?.name ?? payment.expenseName;
     const categoryName =
@@ -85,8 +87,15 @@ function usePending() {
     return categoryName === payment.categoryName && expenseName === payment.expenseName ? payment : { ...payment, expenseName, categoryName };
   };
   return {
-    expenses: (rows: Expense[]) => withPending(rows, pending.expenses, byId).map(edit).map(fixExpense),
-    payments: (rows: Payment[]) => withPending(rows, pending.payments, byExpense).map(fixPayment),
+    expenses: (rows: Expense[]) =>
+      withPending(rows, pending.expenses, byId)
+        .filter((expense) => !pending.deleted.has(expense.id))
+        .map(edit)
+        .map(fixExpense),
+    payments: (rows: Payment[]) =>
+      withPending(rows, pending.payments, byExpense)
+        .filter((payment) => !pending.deleted.has(payment.id) && !pending.deleted.has(payment.expenseId))
+        .map(fixPayment),
   };
 }
 
