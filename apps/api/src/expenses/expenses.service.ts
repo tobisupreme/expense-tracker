@@ -12,6 +12,7 @@ type CreateInput = z.output<typeof import('shared').ExpenseCreate>;
 type UpdateInput = z.output<typeof import('shared').ExpenseUpdate>;
 type ListQuery = z.output<typeof ExpenseListQuery>;
 type PayInput = z.output<typeof import('shared').PayRequest>;
+type SkipInput = z.output<typeof import('shared').SkipRequest>;
 
 const anchored = (unit: string) => unit === 'month' || unit === 'year';
 const dayOf = (date: string) => Number(date.slice(8, 10));
@@ -23,6 +24,12 @@ function assertScheduleFits(e: ExpenseRow, kind: ExpenseRow['kind'], dto: Update
   if (kind === 'recurring' && e.kind === 'one_off' && !dto.schedule) {
     throw new BadRequestException([{ path: 'schedule', message: 'Choose how often it repeats' }]);
   }
+}
+
+/** Whether it has moved past the bill due on `date`: paid or skipped, or finished on it. */
+function movedPast(e: ExpenseRow, date: string) {
+  const stored = fromDbDateOrNull(e.nextDueDate);
+  return !!stored && (date < stored || (!!e.settledAt && date <= stored));
 }
 
 /** The plain fields a PATCH sets. */
@@ -248,10 +255,35 @@ export class ExpensesService {
     await this.prisma.expense.delete({ where: { id } }); // payments cascade
   }
 
-  /** Mark paid: record a payment and (recurring) advance one period, or settle it (a one-off, or a recurring one's last). */
+  /**
+   * Mark paid: record a payment and (recurring) advance one period, or settle it (a one-off, or a
+   * recurring one's last). Given the payment's id, a resend returns the payment the first made.
+   */
   async pay(userId: string, id: string, dto: PayInput) {
+    if (dto.id) {
+      const done = await this.findPaid(userId, id, dto.id);
+      if (done) return done;
+    }
+    try {
+      return await this.recordPayment(userId, id, dto);
+    } catch (err) {
+      // Two sends of the same payment raced: the loser returns the winner's.
+      const done = dto.id && (await this.findPaid(userId, id, dto.id));
+      if (done) return done;
+      throw err;
+    }
+  }
+
+  private async findPaid(userId: string, expenseId: string, paymentId: string) {
+    const p = await this.prisma.payment.findUnique({ where: { id: paymentId }, include: paymentInclude });
+    if (!p) return null;
+    if (p.userId !== userId || p.expenseId !== expenseId) throw new ConflictException('That payment id is already in use');
+    return { expense: await this.get(userId, expenseId), payment: toPaymentDto(p) };
+  }
+
+  private async recordPayment(userId: string, id: string, dto: PayInput) {
     const e = await this.find(userId, id);
-    const due = this.assertActionable(e);
+    const due = this.assertActionable(e, dto.forDueDate);
     const today = await userToday(this.prisma, userId);
     const schedule = scheduleOf(e);
     const after = schedule && nextDue(due, schedule);
@@ -265,6 +297,7 @@ export class ExpensesService {
       if (count === 0) throw new ConflictException('This expense changed in the meantime. Refresh and try again.');
       const p = await tx.payment.create({
         data: {
+          ...(dto.id && { id: dto.id }),
           userId,
           expenseId: id,
           paidOn: toDbDate(dto.paidOn ?? today),
@@ -280,18 +313,27 @@ export class ExpensesService {
     return { expense: await this.get(userId, id), payment: toPaymentDto(payment) };
   }
 
-  /** Skip: advance a recurring expense one period without recording a payment. Skipping its last settles it. */
-  async skip(userId: string, id: string) {
+  /**
+   * Skip: advance a recurring expense one period without recording a payment. Skipping its last
+   * settles it. Given the bill's date, a resend once it's past that bill is done, not skipped again.
+   */
+  async skip(userId: string, id: string, dto: SkipInput = {}) {
     const e = await this.find(userId, id);
     const schedule = scheduleOf(e);
     if (!schedule) throw new ConflictException('Only recurring expenses can be skipped');
-    const due = this.assertActionable(e);
+    if (dto.forDueDate && movedPast(e, dto.forDueDate)) return this.dto(userId, e);
+    const due = this.assertActionable(e, dto.forDueDate);
     const after = nextDue(due, schedule);
     const { count } = await this.prisma.expense.updateMany({
       where: { id, nextDueDate: toDbDate(due), settledAt: null },
       data: after ? { nextDueDate: toDbDate(after) } : { settledAt: new Date() },
     });
-    if (count === 0) throw new ConflictException('This expense changed in the meantime. Refresh and try again.');
+    if (count === 0) {
+      // Two sends of the same skip raced: the loser finds it done.
+      const now = await this.find(userId, id);
+      if (dto.forDueDate && movedPast(now, dto.forDueDate)) return this.dto(userId, now);
+      throw new ConflictException('This expense changed in the meantime. Refresh and try again.');
+    }
     return this.get(userId, id);
   }
 
@@ -301,11 +343,14 @@ export class ExpensesService {
     return e;
   }
 
-  private assertActionable(e: ExpenseRow): string {
+  /** The date due now. `forDueDate`: the bill the user meant, refused if that's no longer the one due. */
+  private assertActionable(e: ExpenseRow, forDueDate?: string): string {
     if (e.status === 'cancelled') throw new ConflictException('This expense is cancelled');
     if (e.settledAt) throw new ConflictException('This expense is already paid');
     if (!e.nextDueDate) throw new ConflictException('Set a due date first');
-    return fromDbDate(e.nextDueDate);
+    const due = fromDbDate(e.nextDueDate);
+    if (forDueDate && forDueDate !== due) throw new ConflictException('That bill was already paid or skipped, or its date changed');
+    return due;
   }
 
   private async assertOwnedRefs(userId: string, categoryId?: string | null, paymentMethodId?: string | null) {

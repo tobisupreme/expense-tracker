@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { ExpenseCreate, ExpenseListQuery, ExpenseUpdate, PayRequest } from 'shared';
+import { ExpenseCreate, ExpenseListQuery, ExpenseUpdate, PayRequest, SkipRequest } from 'shared';
 import type { z } from 'zod';
 import { UserId } from '../common/auth.decorators';
 import { ZodPipe } from '../common/zod.pipe';
@@ -45,7 +45,7 @@ export class ExpensesController {
 
   @Post(':id/skip')
   @HttpCode(200)
-  skip(@UserId() userId: string, @Param('id', Id) id: string) {
-    return this.expenses.skip(userId, id);
+  skip(@UserId() userId: string, @Param('id', Id) id: string, @Body(new ZodPipe(SkipRequest)) body: z.output<typeof SkipRequest>) {
+    return this.expenses.skip(userId, id, body);
   }
 }

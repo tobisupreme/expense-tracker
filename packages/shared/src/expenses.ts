@@ -132,12 +132,22 @@ export function filterExpenses(expenses: Expense[], query: z.output<typeof Expen
     .sort(compare);
 }
 
+// Sent by a client that queues these offline, so a resend is safe. `forDueDate`: the bill the user
+// saw; refused (409) once the expense has moved past it, so a stale screen never pays the next one.
 export const PayRequest = z.object({
+  // The payment's id: a resend returns the payment the first attempt made instead of paying again.
+  id: z.uuid().optional(),
   paidOn: IsoDate.optional(),
   amountMinor: AmountMinor.optional(),
   note: optionalText(500),
+  forDueDate: IsoDate.optional(),
 });
 export type PayRequest = z.input<typeof PayRequest>;
+
+// `forDueDate`: the bill to skip. Once the expense is past it (this skip went through, or it was paid
+// on another device) a resend is done, not skipped again.
+export const SkipRequest = z.object({ forDueDate: IsoDate.optional() });
+export type SkipRequest = z.input<typeof SkipRequest>;
 
 export const Payment = z.object({
   id: z.string(),

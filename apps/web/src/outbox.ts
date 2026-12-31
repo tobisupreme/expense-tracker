@@ -7,10 +7,13 @@ import {
   ExpenseUpdate,
   monthlyEquivalent,
   NamedItemRequest,
+  nextDue,
   PaymentUpdate,
+  PayRequest,
   type Expense,
   type NamedItem,
   type Payment,
+  type PayResponse,
 } from 'shared';
 import { api, ApiError } from './api';
 import { indexedDbStorage } from './persist';
@@ -18,7 +21,8 @@ import type { Taxonomy } from './queries';
 
 /*
  * Changes made on this device that the API hasn't confirmed yet: new, edited and deleted expenses,
- * edited and deleted payments, and new, renamed or deleted categories and payment methods. They all go through here, online or not, so none waits on
+ * Mark paid, Skip and Undo, edited and deleted payments, and new, renamed or deleted categories and
+ * payment methods. They all go through here, online or not, so none waits on
  * the network. They're sent in the order they were made, so a category added offline reaches the API
  * before the expense that uses it. Screens show them as already done (queries.ts).
  *
@@ -43,12 +47,27 @@ export type ExpenseChanges = ReturnType<typeof ExpenseUpdate.parse>;
 /** An edit to `targetId`. `name` is the expense's, for the banner (the body has one only when it's renamed). */
 export type ExpenseUpdateEntry = Queued & { kind: 'expenses'; op: 'update'; targetId: string; name: string; body: ExpenseChanges };
 export type ExpenseDeleteEntry = Queued & { kind: 'expenses'; op: 'delete'; targetId: string; name: string };
-export type ExpenseEntry = ExpenseCreateEntry | ExpenseUpdateEntry | ExpenseDeleteEntry;
+/**
+ * Mark paid. `id` is the payment's own, so a resend returns it instead of paying again; `forDueDate`
+ * is the bill on screen. `currency` and `categoryName` show the payment before it syncs.
+ */
+export type ExpensePayEntry = Queued & {
+  kind: 'expenses';
+  op: 'pay';
+  targetId: string;
+  name: string;
+  currency: string;
+  categoryName: string | null;
+  body: ReturnType<typeof PayRequest.parse> & { paidOn: string; amountMinor: number; forDueDate: string };
+};
+export type ExpenseSkipEntry = Queued & { kind: 'expenses'; op: 'skip'; targetId: string; name: string; body: { forDueDate: string } };
+export type ExpenseEntry = ExpenseCreateEntry | ExpenseUpdateEntry | ExpenseDeleteEntry | ExpensePayEntry | ExpenseSkipEntry;
 export type PaymentChanges = ReturnType<typeof PaymentUpdate.parse>;
 /** A change to the payment `targetId`. `name` is its expense's, for the banner. */
 export type PaymentEntry =
   | (Queued & { kind: 'payments'; op: 'update'; targetId: string; name: string; body: PaymentChanges })
-  | (Queued & { kind: 'payments'; op: 'delete'; targetId: string; name: string });
+  /** `undo`: the Undo after Mark paid, which also puts the expense back on the bill the payment covered. */
+  | (Queued & { kind: 'payments'; op: 'delete'; targetId: string; name: string; undo?: { expenseId: string; forDueDate: string } });
 /** For a create, `id` is the item's own; renames and deletes name theirs in `targetId`. `body.name` is always its name. */
 type NamedBase = Queued & { kind: Taxonomy; body: { name: string } };
 export type NamedEntry =
@@ -133,26 +152,26 @@ export function addExpense(userId: string, input: ExpenseCreate): string {
 
 /**
  * Queues an edit to an expense (`input` is a PATCH: only the fields that change), checked against the
- * API's schema first like addExpense. A second edit merges into the one still waiting (and retries it,
- * if it was turned down); an expense that hasn't synced has its queued create changed instead. Either
- * moves to the end of the queue, so a category added since is sent before it.
+ * API's schema first like addExpense. When the last thing queued for it is an edit, this merges into
+ * it (and retries it, if it was turned down); when that's its create (it hasn't synced), the create
+ * changes instead. Either moves to the end of the queue, so a category added since is sent before it.
+ * Anything else queued for it since (Mark paid, say) keeps them apart, so each goes in its order.
  */
 export function editExpense(userId: string, expense: Pick<Expense, 'id' | 'name'>, input: ExpenseUpdate) {
   const parsed = ExpenseUpdate.safeParse(input);
   if (!parsed.success) throw invalid(parsed.error);
   const changes = parsed.data;
-  const earlier = entries.find((entry) => isExpenseEdit(entry, expense.id) && entry.id !== sending);
-  if (earlier?.kind === 'expenses' && earlier.op === 'update') {
-    const body = { ...earlier.body, ...changes };
+  const last = entries.findLast((entry) => touches(entry, expense.id));
+  if (last?.kind === 'expenses' && last.id !== sending && last.op === 'update') {
+    const body = { ...last.body, ...changes };
     if (body.kind === 'one_off') delete body.schedule; // the API refuses a schedule on a one-off
-    return requeue({ ...earlier, body, name: changes.name ?? earlier.name, error: undefined });
+    return requeue({ ...last, body, name: changes.name ?? last.name, error: undefined });
   }
-  const create = unsentCreate(expense.id);
   // A paid one-off made recurring keeps its payment on the API: only a create sent as a one-off makes one.
-  if (create?.kind === 'expenses' && create.op === 'create' && !(changes.kind && create.body.kind === 'one_off' && create.body.paidOn)) {
-    const folded = ExpenseCreate.safeParse({ ...create.body, ...changes });
+  if (last?.kind === 'expenses' && last.id !== sending && last.op === 'create' && !(changes.kind && last.body.kind === 'one_off' && last.body.paidOn)) {
+    const folded = ExpenseCreate.safeParse({ ...last.body, ...changes });
     if (!folded.success) throw invalid(folded.error);
-    return requeue({ ...create, body: folded.data, error: undefined });
+    return requeue({ ...last, body: folded.data, error: undefined });
   }
   queue({ id: newId(), userId, kind: 'expenses', op: 'update', targetId: expense.id, name: changes.name ?? expense.name, body: changes });
 }
@@ -160,6 +179,9 @@ export function editExpense(userId: string, expense: Pick<Expense, 'id' | 'name'
 const requeue = (entry: OutboxEntry) => change([...entries.filter((queued) => queued.id !== entry.id), entry]);
 const targetOf = (entry: OutboxEntry) => ('targetId' in entry ? entry.targetId : undefined);
 const isExpenseEdit = (entry: OutboxEntry, id: string) => entry.kind === 'expenses' && entry.op === 'update' && entry.targetId === id;
+/** Whether an entry creates or changes this expense. */
+const touches = (entry: OutboxEntry, expenseId: string) =>
+  entry.id === expenseId || targetOf(entry) === expenseId || (entry.kind === 'payments' && entry.op === 'delete' && entry.undo?.expenseId === expenseId);
 
 /**
  * Queues an expense's delete (its payments go with it), dropping its queued edits. One that hasn't
@@ -167,11 +189,44 @@ const isExpenseEdit = (entry: OutboxEntry, id: string) => entry.kind === 'expens
  */
 export function deleteExpense(userId: string, expense: Pick<Expense, 'id' | 'name'>) {
   if (unsentCreate(expense.id)) {
-    change(entries.filter((entry) => entry.id !== expense.id && targetOf(entry) !== expense.id));
+    // With it go the changes to the payments its queued Mark paid would have made.
+    const dropped = new Set(entries.filter((entry) => touches(entry, expense.id)).map((entry) => entry.id));
+    change(entries.filter((entry) => !dropped.has(entry.id) && !(entry.kind === 'payments' && dropped.has(entry.targetId))));
   } else {
     change(entries.filter((entry) => !isExpenseEdit(entry, expense.id)));
     queue({ id: newId(), userId, kind: 'expenses', op: 'delete', targetId: expense.id, name: expense.name });
   }
+}
+
+/**
+ * Queues Mark paid for the bill on screen (`expense.nextDueDate`), checked against the API's schema
+ * first, and returns the payment's id (for Undo). The amount defaults to the expense's.
+ */
+export function payExpense(userId: string, expense: Expense, input: { paidOn: string; amountMinor?: number; note?: string | null }) {
+  const parsed = PayRequest.safeParse({ ...input, amountMinor: input.amountMinor ?? expense.amountMinor, forDueDate: expense.nextDueDate });
+  if (!parsed.success) throw invalid(parsed.error);
+  const id = newId();
+  const { currency, category } = expense;
+  const body = { ...parsed.data, paidOn: input.paidOn, amountMinor: parsed.data.amountMinor!, forDueDate: expense.nextDueDate! };
+  queue({ id, userId, kind: 'expenses', op: 'pay', targetId: expense.id, name: expense.name, currency, categoryName: category?.name ?? null, body });
+  return id;
+}
+
+/** Queues Skip for the bill on screen. */
+export function skipExpense(userId: string, expense: Pick<Expense, 'id' | 'name' | 'nextDueDate'>) {
+  queue({ id: newId(), userId, kind: 'expenses', op: 'skip', targetId: expense.id, name: expense.name, body: { forDueDate: expense.nextDueDate! } });
+}
+
+/**
+ * The Undo after Mark paid (`expense` as it was before). A payment still queued is just dropped, with
+ * anything queued for it; otherwise it's deleted, and the expense goes back to the bill it covered.
+ */
+export function undoPay(userId: string, paymentId: string, expense: Pick<Expense, 'id' | 'name' | 'nextDueDate'>) {
+  const unsent = paymentId !== sending && entries.some((entry) => entry.id === paymentId);
+  change(entries.filter((entry) => !(entry.kind === 'payments' && entry.targetId === paymentId) && !(unsent && entry.id === paymentId)));
+  if (unsent) return;
+  const undo = { expenseId: expense.id, forDueDate: expense.nextDueDate! };
+  queue({ id: newId(), userId, kind: 'payments', op: 'delete', targetId: paymentId, name: expense.name, undo });
 }
 
 /** Queues an edit to a payment, checked against the API's schema first. A second one merges into the first. */
@@ -188,7 +243,10 @@ export function editPayment(userId: string, payment: Pick<Payment, 'id' | 'expen
   }
 }
 
-/** Queues a payment's delete (the due date stays where it is), dropping its queued edits. */
+/**
+ * Queues a payment's delete (the due date stays where it is), dropping its queued edits. A payment
+ * still queued (Mark paid) keeps its id, so its edits and delete simply follow it.
+ */
 export function deletePayment(userId: string, payment: Pick<Payment, 'id' | 'expenseName'>) {
   change(entries.filter((entry) => !(entry.kind === 'payments' && entry.targetId === payment.id)));
   queue({ id: newId(), userId, kind: 'payments', op: 'delete', targetId: payment.id, name: payment.expenseName });
@@ -259,8 +317,7 @@ function remapId(kind: Taxonomy, from: string, to: string | undefined) {
   const swap = (id: string | undefined) => (id === from ? to : id);
   change(
     entries.map((entry) => {
-      if (entry.kind === 'payments' || (entry.kind === 'expenses' && entry.op === 'delete')) return entry;
-      if (entry.kind === 'expenses') {
+      if (entry.kind === 'expenses' && (entry.op === 'create' || entry.op === 'update')) {
         return entry.body[field] === from ? ({ ...entry, body: { ...entry.body, [field]: to ?? null } } as ExpenseEntry) : entry;
       }
       if (entry.kind !== kind || entry.op === 'create') return entry;
@@ -331,6 +388,8 @@ function send(queryClient: QueryClient, entry: OutboxEntry) {
   if (entry.kind === 'payments') return sendPayment(queryClient, entry);
   if (entry.kind === 'expenses') {
     if (entry.op === 'create') return sendExpense(queryClient, entry);
+    if (entry.op === 'pay') return sendPay(queryClient, entry);
+    if (entry.op === 'skip') return sendSkip(queryClient, entry);
     return entry.op === 'update' ? sendEdit(queryClient, entry) : sendExpenseDelete(queryClient, entry);
   }
   if (entry.op === 'create') return sendNamed(queryClient, entry);
@@ -365,6 +424,24 @@ async function sendExpenseDelete(queryClient: QueryClient, { targetId }: Expense
   void queryClient.invalidateQueries({ queryKey: ['analytics'] });
 }
 
+/**
+ * Safe to send twice: the API returns the payment this id already made. A bill already paid or
+ * skipped (on another device) is refused: the user sees it rather than paying the next one.
+ */
+async function sendPay(queryClient: QueryClient, { id, targetId, body }: ExpensePayEntry) {
+  const { expense, payment } = await api<PayResponse>(`/expenses/${targetId}/pay`, { body: { ...body, id } });
+  queryClient.setQueryData<Expense[]>(['expenses'], (list) => list?.map((row) => (row.id === targetId ? expense : row)));
+  queryClient.setQueryData<Payment[]>(['payments'], (list) => list && [...list.filter((row) => row.id !== id), payment]);
+  void queryClient.invalidateQueries({ queryKey: ['analytics'] });
+}
+
+/** Safe to send twice: once the expense is past the bill, the API counts it as done. */
+async function sendSkip(queryClient: QueryClient, { targetId, body }: ExpenseSkipEntry) {
+  const saved = await api<Expense>(`/expenses/${targetId}/skip`, { body });
+  queryClient.setQueryData<Expense[]>(['expenses'], (list) => list?.map((row) => (row.id === targetId ? saved : row)));
+  void queryClient.invalidateQueries({ queryKey: ['analytics'] });
+}
+
 /** An edit (safe to send twice: it sets fields; gone is a refusal) or a delete (gone counts as done). */
 async function sendPayment(queryClient: QueryClient, entry: PaymentEntry) {
   const path = `/payments/${entry.targetId}`;
@@ -372,8 +449,10 @@ async function sendPayment(queryClient: QueryClient, entry: PaymentEntry) {
     const saved = await api<Payment>(path, { method: 'PATCH', body: entry.body });
     queryClient.setQueryData<Payment[]>(['payments'], (list) => list?.map((payment) => (payment.id === saved.id ? saved : payment)));
   } else {
-    await api(path, { method: 'DELETE' }).catch(goneIsDone);
+    await api(entry.undo ? `${path}?undo=true` : path, { method: 'DELETE' }).catch(goneIsDone);
     queryClient.setQueryData<Payment[]>(['payments'], (list) => list?.filter((payment) => payment.id !== entry.targetId));
+    // Undo moved its due date back: fetch it before the local change goes, so nothing flickers.
+    if (entry.undo) await queryClient.refetchQueries({ queryKey: ['expenses'] });
   }
   void queryClient.invalidateQueries({ queryKey: ['analytics'] });
 }
@@ -539,26 +618,36 @@ export function editedExpense(expense: Expense, changes: ExpenseChanges, categor
 
 /**
  * The expense (and, for a paid one-off, the payment) each create will become, built the way the API
- * builds them, so screens show it before it syncs; each expense's queued edits (`edits`, applied
- * with editedExpense) and each payment's (`paymentEdits`); and the expenses and payments queued for
- * deletion (`deleted`). Missed periods are counted on read (queries.ts).
+ * builds them, so screens show it before it syncs, with the payments Mark paid makes; each
+ * expense's queued changes (`changes`, applied with applyChanges; `edits` merges just its edits) and
+ * each payment's (`paymentEdits`); and the expenses and payments queued for deletion (`deleted`). Missed periods are counted on read (queries.ts).
  */
 export function pendingRows(queued: OutboxEntry[], category: Lookup, paymentMethod: Lookup) {
   const expenses: Expense[] = [];
   const payments: Payment[] = [];
   const edits = new Map<string, ExpenseChanges>();
+  /** Each expense's queued changes, in order (applyChanges). */
+  const changes = new Map<string, ExpenseChange[]>();
+  const addChange = (expenseId: string, step: ExpenseChange) => changes.set(expenseId, [...(changes.get(expenseId) ?? []), step]);
   /** Expense and payment ids queued for deletion. */
   const deleted = new Set<string>();
   const paymentEdits = new Map<string, PaymentChanges>();
   for (const entry of queued) {
     if (entry.op === 'delete' && entry.kind !== 'categories' && entry.kind !== 'payment-methods') deleted.add(entry.targetId);
-    if (entry.kind === 'payments' && entry.op === 'update') {
-      paymentEdits.set(entry.targetId, { ...paymentEdits.get(entry.targetId), ...entry.body });
+    if (entry.kind === 'payments') {
+      if (entry.op === 'update') paymentEdits.set(entry.targetId, { ...paymentEdits.get(entry.targetId), ...entry.body });
+      else if (entry.undo) addChange(entry.undo.expenseId, { op: 'undo', forDueDate: entry.undo.forDueDate });
     }
     if (entry.kind !== 'expenses' || entry.op === 'delete') continue;
+    if (entry.op !== 'create') addChange(entry.targetId, entry);
     if (entry.op === 'update') {
-      // editExpense merges them; one may be sending while another waits.
       edits.set(entry.targetId, { ...edits.get(entry.targetId), ...entry.body });
+      continue;
+    }
+    if (entry.op === 'skip') continue;
+    if (entry.op === 'pay') {
+      const { id, targetId, name, currency, categoryName, body, createdAt } = entry;
+      payments.push({ id, expenseId: targetId, expenseName: name, categoryName, ...body, currency, note: body.note, createdAt });
       continue;
     }
     const { id, body, createdAt } = entry;
@@ -579,5 +668,33 @@ export function pendingRows(queued: OutboxEntry[], category: Lookup, paymentMeth
       });
     }
   }
-  return { expenses, payments, edits, deleted, paymentEdits };
+  return { expenses, payments, edits, changes, deleted, paymentEdits };
+}
+
+/** An expense's queued change, as pendingRows lists them: an edit, Mark paid, Skip or Undo. */
+type ExpenseChange = ExpenseUpdateEntry | ExpensePayEntry | ExpenseSkipEntry | { op: 'undo'; forDueDate: string };
+
+/** An expense as its queued changes will leave it, each worked out the way the API does it. */
+export function applyChanges(expense: Expense, queued: ExpenseChange[], category: Lookup, paymentMethod: Lookup): Expense {
+  return queued.reduce((current, step) => {
+    if (step.op === 'update') return editedExpense(current, step.body, category, paymentMethod);
+    if (step.op === 'undo') return unpaid(current, step.forDueDate);
+    // Only while it's still on that bill: the API refuses it otherwise (and once sent, it's moved on).
+    const due = current.status !== 'cancelled' && !current.settledAt ? current.nextDueDate : null;
+    return due === step.body.forDueDate ? movedOn(current, due) : current;
+  }, expense);
+}
+
+/** Mark paid or Skip: on to the next date, or settled (a one-off, or a recurring one's last). */
+function movedOn(expense: Expense, due: string): Expense {
+  const after = expense.schedule && nextDue(due, expense.schedule);
+  return after ? { ...expense, nextDueDate: after } : { ...expense, settledAt: new Date().toISOString() };
+}
+
+/** Undo: back on the bill the payment covered, if nothing's moved since (as the API checks). */
+function unpaid(expense: Expense, covered: string): Expense {
+  const { schedule, settledAt, nextDueDate } = expense;
+  if (schedule && !settledAt && nextDueDate === advance(covered, schedule)) return { ...expense, nextDueDate: covered };
+  if (settledAt && (!schedule || nextDueDate === covered)) return { ...expense, settledAt: null };
+  return expense;
 }

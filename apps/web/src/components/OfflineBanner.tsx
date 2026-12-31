@@ -9,7 +9,7 @@ const subscribe = (onChange: () => void) => onlineManager.subscribe(onChange);
 
 function offlineNote(waiting: number) {
   if (waiting === 0)
-    return "You can still add, edit and delete expenses and payments and manage categories and payment methods; they sync when you reconnect. Other changes need a connection.";
+    return "You can still add, edit, pay and skip expenses, change payments, and manage categories and payment methods; they sync when you reconnect. Other changes need a connection.";
   const count = waiting === 1 ? "1 change is" : `${waiting} changes are`;
   return `${count} saved on this device and will sync when you reconnect.`;
 }
@@ -18,7 +18,12 @@ const verbs = { create: "save", update: "save changes to", rename: "rename", del
 
 function failed(entry: OutboxEntry) {
   const name = entryName(entry);
-  if (entry.kind === "payments") return `${entry.op === "delete" ? "delete" : "save changes to"} a payment for ${name}`;
+  if (entry.kind === "payments") {
+    if (entry.op === "update") return `save changes to a payment for ${name}`;
+    return entry.undo ? `undo the payment for ${name}` : `delete a payment for ${name}`;
+  }
+  if (entry.op === "pay") return `mark ${name} paid`;
+  if (entry.op === "skip") return `skip ${name}`;
   return `${verbs[entry.op]} ${name}`;
 }
 
