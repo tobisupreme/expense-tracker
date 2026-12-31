@@ -131,7 +131,7 @@ function ExpenseForm({ existing }: Readonly<{ existing?: Expense }>) {
     setF((s) => ({ ...s, ...OFTEN_FIELDS[o] }));
   };
 
-  const submit = async (ev: FormEvent) => {
+  const submit = (ev: FormEvent) => {
     ev.preventDefault();
     const currency = f.currency.trim().toUpperCase();
     const amountMinor = isCurrency(currency) ? parseAmount(f.amount, currency) : null;

@@ -587,33 +587,43 @@ export function editedExpense(expense: Expense, changes: ExpenseChanges, categor
   const switched = kind !== expense.kind;
   let due = changes.nextDueDate;
   const schedule = changes.schedule ?? expense.schedule;
-  if (kind === 'one_off' || !schedule) {
-    // (A one-off made recurring without a schedule: the API refuses it, so it stays as it was.)
-    if (switched) Object.assign(next, { schedule: null, autoRenew: false });
-  } else {
-    if (switched) {
-      next.settledAt = null;
-      // A paid one-off's old due date is spent.
-      if (expense.settledAt && due === undefined) due = null;
-    }
-    const stored = expense.nextDueDate;
-    let anchorDay = expense.schedule?.anchorDay ?? null;
-    if (changes.schedule) {
-      // A finished one given a later end reopens at its next date.
-      if (!switched && due === undefined && expense.settledAt && stored) {
-        const reopenOn = advance(stored, { ...changes.schedule, anchorDay });
-        if (!changes.schedule.endsOn || reopenOn <= changes.schedule.endsOn) Object.assign(next, { settledAt: null, nextDueDate: reopenOn });
-      }
-      anchorDay = anchored(schedule.unit) && stored ? (anchorDay ?? dayOf(stored)) : null;
-    }
-    if (due) anchorDay = anchored(schedule.unit) ? dayOf(due) : null;
-    else if (due === null) anchorDay = null;
-    next.schedule = { unit: schedule.unit, count: schedule.count, endsOn: schedule.endsOn ?? null, anchorDay };
-  }
+  if (kind !== 'one_off' && schedule) due = rescheduled(expense, changes, next, { ...schedule, endsOn: schedule.endsOn ?? null }, switched);
+  // (A one-off made recurring without a schedule: the API refuses it, so it stays as it was.)
+  else if (switched) Object.assign(next, { schedule: null, autoRenew: false });
   if (due !== undefined) next.nextDueDate = due ?? null;
   next.monthlyEquivalentMinor = next.schedule ? monthlyEquivalent(next.amountMinor, next.schedule.unit, next.schedule.count) : null;
   next.annualEquivalentMinor = next.schedule ? annualEquivalent(next.amountMinor, next.schedule.unit, next.schedule.count) : null;
   return next;
+}
+
+type EditedSchedule = Pick<NonNullable<Expense['schedule']>, 'unit' | 'count' | 'endsOn'>;
+
+/** A recurring expense's edit: sets `next`'s schedule (with its anchor day), and returns the due date the edit sets, if any. */
+function rescheduled(expense: Expense, changes: ExpenseChanges, next: Expense, schedule: EditedSchedule, switched: boolean) {
+  let due = changes.nextDueDate;
+  if (switched) {
+    next.settledAt = null;
+    // A paid one-off's old due date is spent.
+    if (expense.settledAt && due === undefined) due = null;
+  }
+  const stored = expense.nextDueDate;
+  let anchorDay = expense.schedule?.anchorDay ?? null;
+  if (changes.schedule) {
+    if (!switched && due === undefined) reopen(expense, next, { ...changes.schedule, anchorDay });
+    anchorDay = anchored(schedule.unit) && stored ? (anchorDay ?? dayOf(stored)) : null;
+  }
+  if (due) anchorDay = anchored(schedule.unit) ? dayOf(due) : null;
+  else if (due === null) anchorDay = null;
+  next.schedule = { unit: schedule.unit, count: schedule.count, endsOn: schedule.endsOn, anchorDay };
+  return due;
+}
+
+/** A finished recurring expense given a later end reopens at its next date. */
+function reopen(expense: Expense, next: Expense, schedule: Parameters<typeof advance>[1] & { endsOn?: string | null }) {
+  const stored = expense.nextDueDate;
+  if (!expense.settledAt || !stored) return;
+  const reopenOn = advance(stored, schedule);
+  if (!schedule.endsOn || reopenOn <= schedule.endsOn) Object.assign(next, { settledAt: null, nextDueDate: reopenOn });
 }
 
 /**
@@ -638,37 +648,49 @@ export function pendingRows(queued: OutboxEntry[], category: Lookup, paymentMeth
       if (entry.op === 'update') paymentEdits.set(entry.targetId, { ...paymentEdits.get(entry.targetId), ...entry.body });
       else if (entry.undo) addChange(entry.undo.expenseId, { op: 'undo', forDueDate: entry.undo.forDueDate });
     }
-    if (entry.kind !== 'expenses' || entry.op === 'delete') continue;
-    if (entry.op !== 'create') addChange(entry.targetId, entry);
-    if (entry.op === 'update') {
-      edits.set(entry.targetId, { ...edits.get(entry.targetId), ...entry.body });
-      continue;
-    }
-    if (entry.op === 'skip') continue;
-    if (entry.op === 'pay') {
-      const { id, targetId, name, currency, categoryName, body, createdAt } = entry;
-      payments.push({ id, expenseId: targetId, expenseName: name, categoryName, ...body, currency, note: body.note, createdAt });
-      continue;
-    }
-    const { id, body, createdAt } = entry;
-    const categoryNow = category(body.categoryId);
-    expenses.push(pendingExpense(entry, categoryNow, paymentMethod(body.paymentMethodId)));
-    if (body.kind === 'one_off' && body.paidOn) {
-      payments.push({
-        id: `pending-${id}`,
-        expenseId: id,
-        expenseName: body.name,
-        categoryName: categoryNow?.name ?? null,
-        paidOn: body.paidOn,
-        amountMinor: body.amountMinor,
-        currency: body.currency,
-        forDueDate: null,
-        note: null,
-        createdAt,
-      });
+    if (entry.kind !== 'expenses') continue;
+    switch (entry.op) {
+      case 'create': {
+        const categoryNow = category(entry.body.categoryId);
+        expenses.push(pendingExpense(entry, categoryNow, paymentMethod(entry.body.paymentMethodId)));
+        payments.push(...paidOneOffPayment(entry, categoryNow));
+        break;
+      }
+      case 'update':
+        addChange(entry.targetId, entry);
+        edits.set(entry.targetId, { ...edits.get(entry.targetId), ...entry.body });
+        break;
+      case 'pay': {
+        addChange(entry.targetId, entry);
+        const { id, targetId, name, currency, categoryName, body, createdAt } = entry;
+        payments.push({ id, expenseId: targetId, expenseName: name, categoryName, ...body, currency, note: body.note, createdAt });
+        break;
+      }
+      case 'skip':
+        addChange(entry.targetId, entry);
+        break;
     }
   }
   return { expenses, payments, edits, changes, deleted, paymentEdits };
+}
+
+/** The payment the API makes for a one-off created as paid (none otherwise). */
+function paidOneOffPayment({ id, body, createdAt }: ExpenseCreateEntry, category: NamedItem | null): Payment[] {
+  if (body.kind !== 'one_off' || !body.paidOn) return [];
+  return [
+    {
+      id: `pending-${id}`,
+      expenseId: id,
+      expenseName: body.name,
+      categoryName: category?.name ?? null,
+      paidOn: body.paidOn,
+      amountMinor: body.amountMinor,
+      currency: body.currency,
+      forDueDate: null,
+      note: null,
+      createdAt,
+    },
+  ];
 }
 
 /** An expense's queued change, as pendingRows lists them: an edit, Mark paid, Skip or Undo. */
