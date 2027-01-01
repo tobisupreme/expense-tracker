@@ -12,8 +12,7 @@ export default defineConfig({
     VitePWA({
       manifest: false, // public/manifest.webmanifest, linked from index.html
       injectRegister: 'script-defer',
-      // ponytail: a new version waits until every tab of the app is closed, so a deploy never reloads
-      // a half-filled form. Add a "New version, reload" prompt if updates need to land sooner.
+      // A new version waits, so a deploy never reloads a half-filled form: UpdateBanner offers a reload.
       registerType: 'prompt',
       workbox: {
         // Lazy pages (calendar, analytics) and fonts too, so they open offline without a first visit.
